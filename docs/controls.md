@@ -18,6 +18,6 @@
 | F3 / F4 | 統計表示・ツール | Statistics / tools |
 | Ctrl + Shift + P | 履歴オフ切替 | Toggle private mode |
 
-動画を画面へドロップして開けます。区間リピートでは、開始点から0.15秒以上後の位置を終了点に指定します。F4からキー割り当てを変更できます。
+動画を画面へドロップして開けます。区間リピートでは、開始点と終了点の間隔を0.15秒より長くしてください。F4からキー割り当てを変更できます。
 
-Drop files onto the window to open them. Set the loop end at least 0.15 seconds after the start. Use F4 to customize shortcuts.
+Drop files onto the window to open them. Set the loop end more than 0.15 seconds after the start. Use F4 to customize shortcuts.
