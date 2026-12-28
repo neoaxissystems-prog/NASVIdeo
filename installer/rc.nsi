@@ -6,18 +6,18 @@
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NASVIdeo"
 !define ROOT "..\build"
 Name "NASVIdeo"
-OutFile "NASVIdeo-029-Windows-Setup-x64.exe"
+OutFile "NASVIdeo-0291-Windows-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\NASVIdeo"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "NASVIdeo  0.2.9 Windows"
-VIProductVersion "0.2.9.0"
+BrandingText "NASVIdeo  0.2.9.1 Windows"
+VIProductVersion "0.2.9.1"
 VIAddVersionKey /LANG=1041 "ProductName" "NASVIdeo"
 VIAddVersionKey /LANG=1041 "FileDescription" "NASVIdeo セットアップ"
-VIAddVersionKey /LANG=1041 "FileVersion" "0.2.9.0"
+VIAddVersionKey /LANG=1041 "FileVersion" "0.2.9.1"
 VIAddVersionKey /LANG=1041 "LegalCopyright" "© 2026 Neo Axis Systems"
 VIAddVersionKey /LANG=1041 "CompanyName" "Neo Axis Systems"
 !define MUI_LANGDLL_ALWAYSSHOW
@@ -34,7 +34,7 @@ VIAddVersionKey /LANG=1041 "CompanyName" "Neo Axis Systems"
 !define MUI_HEADERIMAGE_BITMAP "brand1.bmp"
 !define MUI_HEADERIMAGE_UNBITMAP "brand1.bmp"
 !define MUI_INSTFILESPAGE_COLORS "0C193C F7F5FF"
-!define MUI_WELCOMEPAGE_TITLE "NASVIdeo 0.2.9 Windows"
+!define MUI_WELCOMEPAGE_TITLE "NASVIdeo 0.2.9.1 Windows"
 !define MUI_WELCOMEPAGE_TEXT "$(str0)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "$(Terms)"
@@ -216,7 +216,7 @@ Section "$(str9)" Main
  WriteRegStr HKCU "${KEY}" "StartLink" "$2:$3"
  doneStart:
  WriteRegStr HKCU "${KEY}" "DisplayName" "NASVIdeo"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.2.9 Windows"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.2.9.1 Windows"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\NASVIdeo.exe"
  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

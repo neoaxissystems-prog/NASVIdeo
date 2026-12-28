@@ -1,4 +1,4 @@
-﻿NASVIdeo 0.2.9 Windows x64
+﻿NASVIdeo 0.2.9.1 Windows x64
 Neo Axis Systems
 
 追加の特許許諾が必要となり得る H.264、HEVC（H.265）、AAC などのデコーダーを含め、コーデックは同梱していません。Windows Media Foundation を使うため、MP4 などの再生可否は Windows の構成と動画の圧縮形式によります。HEVC は拡張機能が必要な場合があります。
@@ -11,5 +11,5 @@ F1 で対応形式と利用条件、F2 で再生情報、F4 でツールを開�
 No codecs are bundled, including H.264, HEVC and AAC decoders. Playback uses Windows Media Foundation and depends on the codecs available on the PC. HEVC may require a separate extension.
 Built-in decoder switching, rotation and frame-rate caps are unavailable.
 Unsigned. Extract the entire portable ZIP before running NASVIdeo.exe.
-Source code and build instructions (GPL-3.0-only)
-https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.2.9-windows
+Project page (GPL-3.0-only); see accompanying source ZIP for this fix.
+https://github.com/neoaxissystems-prog/NASVIdeo

@@ -54,7 +54,9 @@ struct Notify:IMFMediaEngineNotify{
  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid,void** pp)override{if(riid==__uuidof(IMFMediaEngineNotify)||riid==IID_IUnknown){*pp=this;AddRef();return S_OK;}*pp=nullptr;return E_NOINTERFACE;}
  ULONG STDMETHODCALLTYPE AddRef()override{return InterlockedIncrement(&refs);}
  ULONG STDMETHODCALLTYPE Release()override{auto r=InterlockedDecrement(&refs);if(!r)delete this;return r;}
- HRESULT STDMETHODCALLTYPE EventNotify(DWORD event,DWORD_PTR p,DWORD q)override{if(event==MF_MEDIA_ENGINE_EVENT_ERROR)PostMessage(hw,WM_APP+1,gen,0);return S_OK;}
+ HRESULT STDMETHODCALLTYPE EventNotify(DWORD event,DWORD_PTR p,DWORD q)override{if(event==MF_MEDIA_ENGINE_EVENT_ERROR)PostMessage(hw,WM_APP+1,gen,0);
+ else if(event==MF_MEDIA_ENGINE_EVENT_ENDED)PostMessage(hw,WM_APP+21,gen,0);
+ return S_OK;}
 };
 #include "frames.inc"
 struct Modern{
@@ -561,8 +563,26 @@ double Current(){
 void Begin(bool use,bool keep);
 void Next(int dir,bool folderOnly);
 void SubText();
+// A click may arrive after the last frame but before the next monitor tick.
+bool WindowsAtEnd(){
+ if(!ready||internal||!player||player->me->IsSeeking())return false;
+ if(player->me->IsEnded())return true;
+ return frames&&frames->eof&&frames->shown>=0&&lengthSec>0&&
+        player->me->GetCurrentTime()>=lengthSec-1.0/max(1.,fps);
+}
+void PauseAtEnd(){
+ pos=lengthSec;ended=paused=true;Gain();
+ if(!internal){
+  KillTimer(hw,9);
+  player->Pause();
+  // The end callback can beat the last presentation timer.
+  if(frames&&!frames->eof)frames->Show(lengthSec,true);
+ }
+ Redraw();
+}
 void Seek(double sec,bool loop=false){
  if(!ready)return;
+ if(!loop&&!paused&&WindowsAtEnd())PauseAtEnd();
  frameIndex=-1;pos=seekPos=clamp(sec,0.,max(0.,lengthSec-.001));ended=false;
  seekAt=GetTickCount64();
  if(!loop){quiet=seekAt+(internal?150:100);Gain();SetTimer(hw,2,55,nullptr);}
@@ -573,12 +593,15 @@ void Seek(double sec,bool loop=false){
 }
 void Toggle(){
  if(!ready)return;
+ if(!paused&&WindowsAtEnd())PauseAtEnd();
  frameIndex=-1;if(!paused){pos=Current();paused=true;Gain();if(internal){vl.ClearDelay();pos=vl.PausePosition(pos);vl.stepping=true;vl.media_player_set_pause(vl.mp,1);}else player->Pause();if(frames)KillTimer(hw,9);}
  else{
  KillTimer(hw,11);KillTimer(hw,6);preview.Clear();
  if(ended&&internal){Begin(true,false);return;}
- if(ended)Seek(0);paused=false;
- if(internal){if(vl.Rejoin(pos)){quiet=GetTickCount64()+1150;SetTimer(hw,2,55,nullptr);}vl.first=0;vl.stepping=false;vl.media_player_set_pause(vl.mp,0);}else player->Play();if(frames){SetTimer(hw,9,frames->wake?45:10,nullptr);frames->Schedule(pos);}Gain();}
+ if(ended){Seek(0);if(!ready)return;}
+ paused=false;
+ if(internal){if(vl.Rejoin(pos)){quiet=GetTickCount64()+1150;SetTimer(hw,2,55,nullptr);}vl.first=0;vl.stepping=false;vl.media_player_set_pause(vl.mp,0);}else if(FAILED(player->Play())){paused=true;Begin(false,true);backPaused=false;return;}
+ if(frames){SetTimer(hw,9,frames->wake?45:10,nullptr);frames->Schedule(pos);}Gain();}
  ResetWatch();Redraw();
 }
 double frameBase=0;
@@ -705,7 +728,8 @@ void Monitor(){
  if((internal?state==6:player->me->IsEnded())&&now>seekAt+350){
  if(repeat||loopB>0){if(internal){pos=loopB>0?loopA:0;paused=true;Begin(true,true);backPaused=false;}else{Seek(loopB>0?loopA:0,true);player->Play();}}
  else if(idx+1<files.size()){ended=true;Next(1,false);}
- else{pos=lengthSec;ended=paused=true;Gain();Redraw();}return;}
+ else PauseAtEnd();
+ return;}
  int old=(int)pos;double curr=Current();
  pos=curr;if(loopB>0&&pos>=loopB){Seek(loopA,true);return;}
  SubText();if((int)pos!=old)Redraw();
@@ -1028,7 +1052,7 @@ void Options(){
 void Switch(S k){
  if(WindowsOnly&&(k==L"F5"||k==L"T"||k==L"E")){Say(Lbl(L"この版はWindows再生専用です",L"Windows playback only"));return;}
  if(k==L"fallback"){Failed();return;}
- if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.2.9 Windows",MB_OK);return;}
+ if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.2.9.1 Windows",MB_OK);return;}
  if(k==L"O"){Pick(false);return;}
  if(k==L"F4"){Choices({L"B",L"Ctrl+B",L"A",L"delay",L"",L"H",L"reset",L"rate",L"",L"Ctrl+PageUp",L"Ctrl+PageDown",L"binding",L"Ctrl+Shift+P"});return;}
  if(k==L"context"){Choices({L"O",L"Space",L"Home",L"Ctrl+plus",L"Ctrl+minus",L"Ctrl+0",L"Ctrl+C",L"Ctrl+S",L"R",L"S",L"rate",L"P",L"options",L"F",L"f2",L"F4"});return;}
@@ -1217,6 +1241,11 @@ LRESULT CALLBACK Handle(HWND h,UINT msg,WPARAM w,LPARAM l){
   SetForegroundWindow(h);
   if(!paths.empty())Queue(std::move(paths));
   return 0;}
+ case WM_APP+21:
+  // Ignore notifications from a previous video or a completed seek.
+  if(w==generation&&ready&&!paused&&!changing&&!drag&&player&&
+     !player->me->IsSeeking()&&player->me->IsEnded())Monitor();
+  return 0;
  case WM_APP+1:if(player&&w==generation)Failed();return 0;
  case WM_APP+13:
  if(internal&&vl.mp&&!paused&&vl.Retry(unsigned(l))){
