@@ -1,3 +1,6 @@
+﻿Windows playback edition. No codecs are included.
+Playback depends on Windows Media Foundation, including support for H.264/AAC MP4. HEVC may require a Windows extension. Built-in decoder switching, frame-rate caps and rotation are unavailable.
+
 ﻿NASVIdeo © 2026 Neo Axis Systems
 SPDX-License-Identifier: GPL-3.0-only
 

@@ -13,7 +13,7 @@ BEGIN
    VALUE "FileDescription", "NASVIdeo"
    VALUE "FileVersion", "0.2.9.0"
    VALUE "ProductName", "NASVIdeo"
-   VALUE "ProductVersion", "0.2.9 Preview"
+   VALUE "ProductVersion", "0.2.9 Windows"
   END
  END
  BLOCK "VarFileInfo"

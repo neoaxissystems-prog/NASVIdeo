@@ -1,4 +1,6 @@
 #define NOMINMAX
+// Windows release: never load a local decoder pack, even after an upgrade.
+constexpr bool WindowsOnly = true;
 #include <atomic>
 #include <map>
 #include <functional>
@@ -136,8 +138,8 @@ bool Prepare(S file){
 }
 void Save(){
  if(!windowOK)return;
- Put(L"stats",stats);Put(L"eco",eco);Put(L"lastEco",lastEco);Put(L"gpu",gpu);Put(L"codec",prefer);Put(L"smoothMp4",syncMP4);Put(L"speed",lround(rate*100));Put(L"cap",cap);Put(L"wheel",wheel);
- Put(L"watch",watch);Put(L"optimize",optimize);Put(L"quality",quality);Put(L"privacy",privacy);Put(L"resume",resume);
+ Put(L"stats",stats);if(!WindowsOnly){Put(L"eco",eco);Put(L"lastEco",lastEco);Put(L"gpu",gpu);Put(L"codec",prefer);Put(L"smoothMp4",syncMP4);}Put(L"speed",lround(rate*100));Put(L"cap",cap);Put(L"wheel",wheel);
+ Put(L"watch",watch);if(!WindowsOnly)Put(L"optimize",optimize);Put(L"quality",quality);Put(L"privacy",privacy);Put(L"resume",resume);
  Put(L"volume",vol);Put(L"mute",muted);Put(L"repeat",repeat);
  if(!full&&!IsZoomed(hw)&&!IsIconic(hw)){Put(L"width",width);Put(L"height",height);}
  if(ready&&resume&&!privacy&&token.size()){
@@ -224,6 +226,7 @@ struct Builtin {
  API(int,video_get_size,V,unsigned,unsigned*,unsigned*)
 #undef API
  bool Setup(){
+ if(WindowsOnly)return false;
  if(dll)return newInst!=nullptr;
  dll=LoadLibraryExW((baseDir+L"codecs\\libvlc.dll").c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
  if(!dll)return false;
@@ -616,6 +619,7 @@ void CloseEngine(){
 }
 void NewSurface(){if(view)DestroyWindow(view);view=CreateWindowEx(0,L"STATIC",L"",0x48000004,0,41,width,height-167,hw,nullptr,GetModuleHandle(nullptr),nullptr);SetWindowSubclass(view,VideoProc,1,0);}
 void Begin(bool use,bool keep){
+ if(WindowsOnly)use=false;
  if(changing)return;changing=true;
  backPos=keep?Current():-1;backPaused=keep&&paused;
  if(ready)Save();CloseEngine();if(start)NewSurface();
@@ -625,17 +629,17 @@ void Begin(bool use,bool keep){
  bool ok=false;
  if(use)ok=vl.Open();
  else if(SUCCEEDED(modern.Open())){player=&modern;ok=true;}
- if(!ok&&!use){frames.reset();internal=true;NewSurface();ShowWindow(view,SW_SHOWNOACTIVATE);Layout();ok=vl.Open();}
+ if(!WindowsOnly&&!ok&&!use){frames.reset();internal=true;NewSurface();ShowWindow(view,SW_SHOWNOACTIVATE);Layout();ok=vl.Open();}
  changing=false;
- if(!ok){CloseEngine();Say(Lbl(L"この動画を開けませんでした",L"Cannot open video"));return;}
+ if(!ok){CloseEngine();Say(Lbl(L"Windowsで再生できません。対応形式はF1",L"Windows cannot play this file. See F1."));return;}
  Interval();ResetWatch();Header();Redraw();
 }
 void Learn(bool);
 void Failed(){
  if(frames){skipDirect=path;Begin(false,ready);return;}
- if(!internal){Begin(true,ready);return;}
+ if(!WindowsOnly&&!internal){Begin(true,ready);return;}
  if(automatic){Learn(false);automatic=false;manual=true;Begin(false,ready);return;}
- CloseEngine();Say(Lbl(L"この動画を再生できませんでした",L"Cannot play this video"));
+ CloseEngine();Say(Lbl(L"Windowsで再生できません。対応形式はF1",L"Windows cannot play this file. See F1."));
 }
 void Learn(bool set){
  if(token.empty()||!resume||privacy)return;
@@ -905,7 +909,6 @@ struct Command{S id,ja,en,key;};vector<Command> commands={{L"play",L"再生・�
 {L"sub",L"字幕",L"Subtitles",L"S"},
 {L"early",L"字幕を早く",L"Earlier subtitles",L"Ctrl+Left"},
 {L"late",L"字幕を遅く",L"Later subtitles",L"Ctrl+Right"},
-{L"rotate",L"右に90°回転",L"Rotate 90°",L"T"},
 {L"mirror",L"左右反転",L"Mirror",L"H"},
 {L"faster",L"速度を上げる",L"Faster",L"Ctrl+Up"},
 {L"slower",L"速度を下げる",L"Slower",L"Ctrl+Down"},
@@ -918,9 +921,7 @@ struct Command{S id,ja,en,key;};vector<Command> commands={{L"play",L"再生・�
 {L"home",L"先頭へ",L"Restart",L"Home"},
 {L"save",L"PNG保存",L"Save PNG",L"Ctrl+S"},
 {L"copy",L"コピー",L"Copy",L"Ctrl+C"},
-{L"eco",L"省負荷切替",L"Toggle low load",L"E"},
 {L"privacy",L"履歴オフ切替",L"Toggle private mode",L"Ctrl+Shift+P"},
-{L"sync",L"MP4 再生方式の切替",L"Switch MP4 playback",L"F5"},
 {L"tools",L"ツール",L"Tools",L"F4"}};
 
 map<S,S> edits;
@@ -978,12 +979,20 @@ void SetMode(int mode){rotateOnly=false;if(mode>0)lastEco=mode;eco=mode;manual=t
  if(ready)Begin(eco||gpu||prefer||rot||(syncMP4&&ext==L".mp4"),true);Header();}
 void ShowStats(){stats=!stats;statsAt=0;if(!stats)ShowWindow(meter,SW_HIDE);else HUD(meter,L"CPU  —    fps  —",85,320,25);}
 void AutoMenu(){
+ if(WindowsOnly){
+  int n=Menu({ck(watch)+Lbl(L"カクつき自動検知",L"Detect stutter"),ck(stats)+Lbl(L"統計表示",L"Statistics"),Lbl(L"対応形式と利用条件",L"Formats and terms")});
+  if(n==0)watch=!watch;
+  if(n==1)ShowStats();
+  if(n==2)Switch(L"f1");
+  return;
+ }
  int n=Menu({ck(watch)+Lbl(L"カクつき自動検知",L"Detect stutter"),ck(optimize)+Lbl(L"再生方式の自動最適化",L"Automatic optimization"),ck(quality)+Lbl(L"画質維持を優先",L"Prefer quality"),ck(stats)+Lbl(L"判定結果を表示",L"Statistics"),Lbl(L"この動画の自動調整をリセット",L"Reset tuning")});
  if(n==0){watch=!watch;if(!watch)optimize=false;}if(n==1){optimize=!optimize;if(optimize)watch=true;}
  if(n==2)quality=!quality;if(n==3)ShowStats();if(n==4){Learn(false);manual=false;}
  if((n==4||!optimize)&&automatic&&ready){automatic=false;Begin(false,true);}
 }
 void Eco(){
+ if(WindowsOnly){AutoMenu();return;}
  int n=Menu({ck(!eco)+Lbl(L"通常再生",L"Normal"),ck(eco==1)+Lbl(L"自動調整　5～15 fps",L"Adaptive 5–15 fps"),ck(eco==15)+Lbl(L"低負荷　15 fps",L"Light 15 fps"),ck(eco==10)+S(L"VDI　10 fps"),ck(eco==5)+Lbl(L"最小負荷　5 fps",L"Minimum 5 fps"),ck(gpu)+Lbl(L"GPUデコードを試す（内蔵）",L"GPU decoding (built-in)"),ck(stats)+Lbl(L"CPU・表示FPS\tF3",L"Statistics\tF3"),Lbl(L"カクつき検知・自動最適化　›",L"Stutter detection  ›")});
  int modes[]={0,1,15,10,5};if(n>=0&&n<5&&eco!=modes[n])SetMode(modes[n]);
  if(n==5){gpu=!gpu;SetMode(eco);}if(n==6)ShowStats();if(n==7)AutoMenu();
@@ -994,7 +1003,7 @@ void Choices(vector<S> cmds){
  S name=key;
  for(auto&c:commands)if(c.key==key){name=(jp?c.ja:c.en)+L"\t"+Shortcut(c);break;}
  if(key==L"options")name=Lbl(L"設定　›",L"Settings  ›");
- if(key==L"f2")name=Lbl(L"省負荷モード　›",L"Low load  ›");
+ if(key==L"f2")name=Lbl(L"再生情報　›",L"Playback  ›");
  if(key==L"rate")name=Lbl(L"再生速度　",L"Speed  ")+RateText()+L"  ›";
  if(key==L"delay")name=Lbl(L"字幕のタイミング　",L"Subtitle timing  ")+to_wstring(delayMs)+L" ms  ›";
  if(key==L"reset")name=Lbl(L"向きを戻す",L"Reset orientation");
@@ -1008,19 +1017,20 @@ void Choices(vector<S> cmds){
 }
 void Options(){
  bool top=GetWindowLongPtr(hw,GWL_EXSTYLE)&WS_EX_TOPMOST;
- int i=Menu({ck(cap==320)+L"320 px",ck(cap==480)+L"480 px",ck(cap==640)+L"640 px",ck(!cap)+Lbl(L"ウィンドウに合わせる",L"Fit window"),L"",ck(prefer)+Lbl(L"内蔵を優先（次回から）",L"Prefer built-in on open"),ck(top)+Lbl(L"常に手前に表示",L"Always on top"),loopA<0?Lbl(L"区間指定 A",L"Mark A"):loopB<0?Lbl(L"区間指定 B",L"Mark B"):Lbl(L"区間リピート解除",L"Clear loop"),ck(wheel)+Lbl(L"ホイールでコマ移動",L"Wheel frame step"),ck(resume)+Lbl(L"続きから再生",L"Resume playback"),ck(syncMP4)+Lbl(L"MP4 内蔵フレーム同期\tF5",L"MP4 frame sync\tF5"),Lbl(L"カクつき検知・自動最適化　›",L"Automatic tuning  ›"),Lbl(L"製品情報・利用条件\tF1",L"About & terms\tF1")});
+ int i=Menu({ck(cap==320)+L"320 px",ck(cap==480)+L"480 px",ck(cap==640)+L"640 px",ck(!cap)+Lbl(L"ウィンドウに合わせる",L"Fit window"),L"",Lbl(L"対応形式　F1",L"Supported formats  F1"),ck(top)+Lbl(L"常に手前に表示",L"Always on top"),loopA<0?Lbl(L"区間指定 A",L"Mark A"):loopB<0?Lbl(L"区間指定 B",L"Mark B"):Lbl(L"区間リピート解除",L"Clear loop"),ck(wheel)+Lbl(L"ホイールでコマ移動",L"Wheel frame step"),ck(resume)+Lbl(L"続きから再生",L"Resume playback"),L"",Lbl(L"再生情報　›",L"Playback  ›"),Lbl(L"製品情報・利用条件\tF1",L"About & terms\tF1")});
  int caps[]={320,480,640,0};if(i>=0&&i<4){cap=caps[i];Layout();}
- if(i==5)prefer=!prefer;if(i==6)SetWindowPos(hw,top?HWND_NOTOPMOST:HWND_TOPMOST,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE);
+ if(i==5)Switch(L"f1");if(i==6)SetWindowPos(hw,top?HWND_NOTOPMOST:HWND_TOPMOST,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE);
  if(i==7&&ready)Mark();if(i==8)wheel=!wheel;
  if(i==9){if(resume&&MessageBox(hw,Lbl(L"再生位置を消去してオフにしますか？",L"Clear saved playback positions?").c_str(),L"NASVIdeo",MB_YESNO)!=IDYES)return;
  resume=!resume;if(!resume)lines.erase(remove_if(lines.begin(),lines.end(),[](S&s){return s.find(L"position=")==0||s.find(L"winner=")==0;}),lines.end());}
- if(i==10)Switch(L"F5");if(i==11)AutoMenu();if(i==12)Switch(L"f1");
+ if(i==11)AutoMenu();if(i==12)Switch(L"f1");
 }
 void Switch(S k){
+ if(WindowsOnly&&(k==L"F5"||k==L"T"||k==L"E")){Say(Lbl(L"この版はWindows再生専用です",L"Windows playback only"));return;}
  if(k==L"fallback"){Failed();return;}
- if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.2.9 Preview",MB_OK);return;}
+ if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.2.9 Windows",MB_OK);return;}
  if(k==L"O"){Pick(false);return;}
- if(k==L"F4"){Choices({L"B",L"Ctrl+B",L"A",L"delay",L"",L"T",L"H",L"reset",L"rate",L"",L"Ctrl+PageUp",L"Ctrl+PageDown",L"binding",L"Ctrl+Shift+P"});return;}
+ if(k==L"F4"){Choices({L"B",L"Ctrl+B",L"A",L"delay",L"",L"H",L"reset",L"rate",L"",L"Ctrl+PageUp",L"Ctrl+PageDown",L"binding",L"Ctrl+Shift+P"});return;}
  if(k==L"context"){Choices({L"O",L"Space",L"Home",L"Ctrl+plus",L"Ctrl+minus",L"Ctrl+0",L"Ctrl+C",L"Ctrl+S",L"R",L"S",L"rate",L"P",L"options",L"F",L"f2",L"F4"});return;}
  if(k==L"f2"){Eco();return;}if(k==L"f3"){ShowStats();return;}if(k==L"options"){Options();return;}if(k==L"binding"){Bindings();return;}
  if(k==L"Ctrl+Shift+P"){privacy=!privacy;if(!path.empty())Prepare(path);Header();Redraw();Save();Say(privacy?Lbl(L"履歴オフ",L"Private"):Lbl(L"履歴オン",L"History on"));return;}
@@ -1052,6 +1062,7 @@ void Switch(S k){
  else if(k==L"Ctrl+C"||k==L"Ctrl+S")Capture(k==L"Ctrl+S");
  else if(k==L"T"||k==L"H"||k==L"reset"){
  if(k==L"reset"){mirror=false;rot=0;}else if(k==L"T")rot=(rot+1)%4;else mirror=!mirror;
+ if(WindowsOnly){if(frames)Begin(false,true);else if(FAILED(player->me->EnableHorizontalMirrorMode(mirror))){mirror=!mirror;Say(Lbl(L"左右反転に非対応です",L"Mirror unsupported"));}return;}
  if(!internal&&(rot||frames||FAILED(player->me->EnableHorizontalMirrorMode(mirror)))){rotateOnly=rot!=0;Begin(true,true);}
  else if(rotateOnly&&internal&&!rot){rotateOnly=false;Begin(false,true);}
  else Layout();}
@@ -1122,7 +1133,7 @@ void Paint(HWND h){
  Text(d,L"NASVIdeo",96,20,106,brandFont);
  Text(d,title,c-78,20,W-510,normal,0xe3cbbb);
  Text(d,privacy?Lbl(L"履歴オフ",L"Private"):Lbl(L"ツール  F4",L"Tools  F4"),W-280,20,78,normal);
- Box(d,W-233,6,98,29,eco?0x793f51:0x40312a,14);Text(d,eco?(eco==1?Lbl(L"自動",L"Auto"):to_wstring(eco)+L" fps"):Lbl(L"省負荷  F2",L"Eco  F2"),W-184,20,94,normal);
+ Box(d,W-233,6,98,29,eco?0x793f51:0x40312a,14);Text(d,eco?(eco==1?Lbl(L"自動",L"Auto"):to_wstring(eco)+L" fps"):Lbl(L"再生情報  F2",L"Playback  F2"),W-184,20,94,normal);
  Text(d,L"\uE921",W-110,20,40,winGlyph);Text(d,IsZoomed(h)?L"\uE923":L"\uE922",W-68,20,40,winGlyph);Text(d,L"\uE8BB",W-26,20,40,winGlyph);
  }if(!full||bar){Box(d,0,H-126,W,126,0x1b110e);Box(d,14,H-118,W-28,104,0x49372f,28);Box(d,15,H-117,W-30,102,0x30221c,27);
  int accent=0xff8fb4;
@@ -1318,7 +1329,9 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int){
  HANDLE lock=CreateMutexW(nullptr,FALSE,instanceKey);
  int claim=ClaimPlayer(lock);
  if(claim){if(lock)CloseHandle(lock);return claim<0?1:0;}
- InitPrefs();CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ InitPrefs();
+ if(WindowsOnly){eco=0;gpu=prefer=syncMP4=optimize=false;}
+ CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  bool ok=Run(inst);CoUninitialize();ReleaseMutex(lock);CloseHandle(lock);return ok?0:1;
 }
 

@@ -4,10 +4,14 @@
 
 A lightweight Windows video player for reviewing footage frame by frame, looping a section and returning to saved moments. [English quick start](#english)
 
-**Windows 10 / 11 x64** · **C++17** · **GPL-3.0-only** · [0.2.9 Preview](https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.2.9-preview)
+**Windows 10 / 11 x64** · **C++17** · **GPL-3.0-only** · [0.2.9 Windows](https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.2.9-windows)
 
 > [!IMPORTANT]
-> **現在はソースコードのみの公開です。** GitHub の ZIP には起動用の EXE、インストーラー、内蔵コーデックは含まれません。初めての方は [ビルド手順](#build) から始めてください。
+> **Windows 再生版**　追加の特許許諾が必要となり得る H.264、HEVC（H.265）、AAC などのデコーダーを含め、コーデックは同梱していません。Windows Media Foundation を使うため、MP4 などの再生可否は Windows の構成と動画の圧縮形式によります。HEVC は拡張機能が必要な場合があります。
+
+[インストーラー版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9-windows/NASVIdeo-029-Windows-Setup-x64.exe) ・ [ポータブル版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9-windows/NASVIdeo-029-Windows-Portable-x64.zip)
+
+未署名の評価版です。インストーラーは現在のユーザーの「プログラムから開く」に登録します。ポータブル版は ZIP をすべて展開し、NASVIdeo.exe を起動してください。どちらも既定のアプリは変更しません。
 
 [できること](#features) · [ビルド](#build) · [操作例](#playback) · [キー一覧](docs/controls.md) · [困ったとき](#faq) · [English](#english)
 
@@ -16,9 +20,9 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 <a id="features"></a>
 ## できること
 
-**0.2.9 Preview** では、同じ Windows セッションで別の動画を開くと、起動中のウィンドウで再生します。ファイルを指定せずに再度起動すると、再生を続けたままウィンドウを前面に戻します。
+**0.2.9 Windows** では、同じ Windows セッションで別の動画を開くと、起動中のウィンドウで再生します。ファイルを指定せずに再度起動すると、再生を続けたままウィンドウを前面に戻します。
 
-別途 libVLC を使う場合のメモリ使用量と、コマ送り後の再開位置も調整しました。高速操作後のコマ飛びや音声同期は引き続き検証中です。
+F1 で対応形式と利用条件、F2 で再生情報を確認できます。内蔵再生専用の省負荷モード、自動切替、回転には対応していません。
 
 | やりたいこと | 操作 |
 | --- | --- |
@@ -34,7 +38,7 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 
 ### 1. ソースとツールを用意する
 
-1. [0.2.9 Preview のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9-preview.zip) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
+1. [0.2.9 Windows のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9-windows.zip) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
 2. [LLVM-MinGW の Releases](https://github.com/mstorsjo/llvm-mingw/releases) から、Windows 用の **UCRT・x86_64** 版を取得して展開します。ビルド確認に使用した版は `20261215` です。
 3. ソースの `build.ps1` があるフォルダーで PowerShell を開きます。
 
@@ -61,6 +65,12 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 ```
 
 出力先は `build` です。F1 で利用条件を表示できるよう、`Terms-ja.txt`、`Terms-en.txt`、`LICENSE` は EXE と一緒に保管してください。
+
+配布ファイルも作る場合は NSIS 3.13 を用意し、PowerShell 7 で次のように実行します。
+
+~~~powershell
+.\package.ps1 -ToolchainBin C:\llvm-mingw\bin -MakeNSIS C:\NSIS\makensis.exe
+~~~
 
 <a id="playback"></a>
 ## 操作例
@@ -100,16 +110,16 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 <details>
 <summary>ZIP を展開しても NASVIdeo.exe がありません</summary>
 
-公開中の ZIP はソースコードです。[ビルド手順](#build) を完了すると、展開したフォルダーの中に `build\NASVIdeo.exe` が作成されます。コンパイラーが見つからない場合は、`-ToolchainBin` に指定したフォルダーの直下に両方の EXE があるか確認してください。
+GitHub の「Source code」は開発用です。起動用にはページ上部のポータブル版を選びます。
 
 </details>
 
 <details>
 <summary>動画を選択できるのに再生できません</summary>
 
-公開版は Windows Media Foundation を使います。標準再生経路は MP4、AVI、WMV が対象です。同じ拡張子でも映像・音声コーデックによっては再生できません。MKV や WebM などはファイル選択画面に表示されますが、この版では別途 libVLC が必要です。
+追加の特許許諾が必要となり得る H.264、HEVC（H.265）、AAC などのデコーダーを含め、コーデックは同梱していません。Windows Media Foundation を使うため、MP4 などの再生可否は Windows の構成と動画の圧縮形式によります。HEVC は拡張機能が必要な場合があります。
 
-過去の評価版から設定を引き継いだ場合は、F2 で「通常再生」を選び、「GPUデコードを試す（内蔵）」をオフにします。右下の設定でも「内蔵を優先（次回から）」と「MP4 内蔵フレーム同期」をオフにしてください。特定の動画で再生方式が自動で変わる場合は、F2 の「カクつき検知・自動最適化」から「再生方式の自動最適化」をオフにして再度開きます。
+MKV や WebM でも、Windows が映像・音声のいずれかに対応していない場合は再生できないことがあります。
 
 </details>
 
@@ -136,11 +146,11 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 <a id="english"></a>
 ## English quick start
 
-Opening another video reuses the current window in the same Windows session. Launching without a file restores the window and keeps playback running. This preview also adjusts memory use and frame-step recovery with optional libVLC. Frame accuracy and audio sync after rapid stepping are still under evaluation.
+Opening a video reuses the active player. Launching without a file restores the window without interrupting playback.
 
-**0.2.9 is a source-only preview for Windows 10 / 11 x64.** The repository contains the native C++ player, its icon and a PowerShell build script. No installer, prebuilt player, legacy compatibility app or codec bundle is included.
+**Windows 10 / 11 x64, unsigned preview.** No codecs are bundled, including H.264, HEVC and AAC decoders. Playback uses Windows Media Foundation and depends on the codecs available on the PC. HEVC may require a separate extension. [Setup](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9-windows/NASVIdeo-029-Windows-Setup-x64.exe) · [Portable ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9-windows/NASVIdeo-029-Windows-Portable-x64.zip). Extract the entire ZIP before launching.
 
-1. Extract the [0.2.9 Preview source archive](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9-preview.zip) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
+1. Extract the [0.2.9 Windows source archive](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9-windows.zip) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
 2. Open PowerShell in the directory containing `build.ps1`. Replace the example path with the directory containing `clang++.exe` and `windres.exe`. Omit `-ToolchainBin` and its argument if both tools are on PATH.
 
 ```powershell
@@ -150,7 +160,7 @@ Opening another video reuses the current window in the same Windows session. Lau
 
 3. Drop a local H.264/AAC MP4 onto the window. Press **Space** to pause, **Shift + Left / Right** to step and **R** three times to set the start, set the end and clear a loop. [Full keyboard guide](docs/controls.md)
 
-The Windows playback path handles compatible MP4, AVI and WMV files. Other formats and features such as rotation and low-load modes require the optional libVLC backend. If settings were carried over from an evaluation build, select **F2 → Normal** and disable built-in playback preferences and automatic switching.
+Built-in decoder switching, frame-rate caps and rotation are unavailable in this edition. Press F1 for compatibility notes.
 
 See [Privacy](PRIVACY.md) before filing an [issue](https://github.com/neoaxissystems-prog/NASVIdeo/issues). Report security problems [privately](SECURITY.md).
 

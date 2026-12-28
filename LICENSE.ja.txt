@@ -1,3 +1,7 @@
+﻿Windows 再生版｜コーデックは同梱していません。
+MP4（H.264/AAC）など、Windows Media Foundation が対応する動画を再生します。HEVC（H.265）は環境によって拡張機能が必要です。
+内蔵デコーダーを使う省負荷モード・自動切替・回転は利用できません。
+
 ﻿NASVIdeo © 2026 Neo Axis Systems
 SPDX-License-Identifier: GPL-3.0-only
 
