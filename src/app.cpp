@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <windows.h>
+#include <compressapi.h>
 #include <windowsx.h>
 #include <wincodec.h>
 #include <shlwapi.h>
@@ -217,7 +218,7 @@ struct Builtin {
  API(V,media_player_new_from_media,V) API(void,media_player_release,V) API(int,media_player_play,V) API(void,media_player_stop,V) API(void,media_player_next_frame,V)
  API(void,media_player_set_pause,V,int) API(int,media_player_get_state,V) API(float,media_player_get_fps,V)
  API(long long,media_player_get_time,V) API(long long,media_player_get_length,V) API(void,media_player_set_time,V,long long)
- API(int,media_player_set_rate,V,float) API(int,audio_set_volume,V,int) API(Track*,audio_get_track_description,V)
+ API(int,media_player_set_rate,V,float) API(int,audio_set_volume,V,int) API(int,audio_set_delay,V,long long) API(Track*,audio_get_track_description,V)
  API(int,audio_get_track,V) API(int,audio_set_track,V,int) API(void,track_description_list_release,Track*)
  API(void,video_set_callbacks,V,lockfn,V,present,V) API(void,video_set_format_callbacks,V,fmt,V)
  API(int,video_get_size,V,unsigned,unsigned*,unsigned*)
@@ -229,7 +230,7 @@ struct Builtin {
 #define F(x) x=(decltype(x))GetProcAddress(dll,"libvlc_" #x);if(!x)return false;
  F(release) F(media_new_path) F(media_release) F(media_player_new_from_media) F(media_player_release) F(media_player_play) F(media_player_stop) F(media_player_next_frame)
  F(media_player_set_pause) F(media_player_get_state) F(media_player_get_fps) F(media_player_get_time) F(media_player_get_length)
- F(media_player_set_time) F(media_player_set_rate) F(audio_set_volume) F(audio_get_track_description) F(audio_get_track) F(audio_set_track)
+ F(media_player_set_time) F(media_player_set_rate) F(audio_set_volume) F(audio_set_delay) F(audio_get_track_description) F(audio_get_track) F(audio_set_track)
  F(track_description_list_release) F(video_set_callbacks) F(video_set_format_callbacks) F(video_get_size)
 #undef F
  newInst=(decltype(newInst))GetProcAddress(dll,"libvlc_new");return newInst!=nullptr;
@@ -239,11 +240,194 @@ struct Builtin {
  BYTE* raw=nullptr;BYTE* copy=nullptr;
  atomic<int> maxFPS{0},skips{0};atomic<bool> waiting{false},stepping{false};
  ULONGLONG prev=0;
+ // While paused the vmem output can repeat the same image. Only keep
+ // pictures explicitly requested by the user, never the playback stream.
+ vector<vector<BYTE>> trail;
+ // Lossless, independent frames. A full-sized entry is always raw.
+ vector<BYTE> selectedPicture;
+ ULONGLONG lastForward=0;
+ int burst=0;
+ vector<BYTE> Pack(size_t bytes){
+  COMPRESSOR_HANDLE enc=nullptr;
+  if(CreateCompressor(COMPRESS_ALGORITHM_XPRESS,nullptr,&enc)){
+   unique_ptr<BYTE[]> tmp(new BYTE[bytes]);
+   SIZE_T n=0;
+   bool ok=Compress(enc,copy,bytes,tmp.get(),bytes,&n);
+   CloseCompressor(enc);
+   if(ok&&n&&n<bytes)return vector<BYTE>(tmp.get(),tmp.get()+n);
+  }
+  return vector<BYTE>(copy,copy+bytes);
+ }
+ bool Expand(int depth,vector<BYTE>& dst){
+  auto& entry=trail[trail.size()-depth];
+  size_t bytes=size_t(pitch)*h;
+  if(entry.size()==bytes){dst=entry;return true;}
+  DECOMPRESSOR_HANDLE dec=nullptr;
+  if(!CreateDecompressor(COMPRESS_ALGORITHM_XPRESS,nullptr,&dec))return false;
+  dst.resize(bytes);SIZE_T n=0;
+  bool ok=Decompress(dec,entry.data(),entry.size(),dst.data(),bytes,&n);
+  CloseDecompressor(dec);return ok&&n==bytes;
+ }
+ // Only a pre-cued resume showed a repeatable sound lead in the
+ // vmem path. Limit the compensation to half a frame and 16.7 ms.
+ bool compensated=false;
+ void ClearDelay(){
+  if(compensated&&mp)audio_set_delay(mp,0);
+  compensated=false;
+ }
+ int behind=0,cueBehind=0;bool lead=false;
+ bool manualFrame=false;
+ // Pre-roll can repeat its lead picture when the paused video output wakes.
+ // Keep that one picture only across the transition, never during playback.
+ vector<BYTE> leadPicture;
+ int rejectRepeats=0;
+ bool retryAllowed=false;
+ double resumeTarget=0;
+ bool Retry(unsigned id){
+  AcquireSRWLockExclusive(&gate);
+  if(ticket!=id||align!=Resume){ReleaseSRWLockExclusive(&gate);return false;}
+  different=false;deadline=GetTickCount64()+1250;
+  double t=max(0.,resumeTarget-.42);
+  ReleaseSRWLockExclusive(&gate);
+  media_player_set_time(mp,llround(t*1000));return true;
+ }
+ int deferred=0;
+ unsigned ticket=0;
+ bool Finish(unsigned id){AcquireSRWLockShared(&gate);bool current=ticket==id;ReleaseSRWLockShared(&gate);return current;}
+ bool Defer(int dir){
+  AcquireSRWLockExclusive(&gate);
+  bool busy=(align==Cue&&!((dir<0&&behind<(int)trail.size())||(dir>0&&behind)))||align==Previous||align==Following||align==TakeNext;
+  if(busy)deferred=clamp(deferred+dir,-120,120);
+  ReleaseSRWLockExclusive(&gate);
+  return busy;
+ }
+ int Pending(){
+  AcquireSRWLockExclusive(&gate);
+  int d=deferred;deferred=0;
+  ReleaseSRWLockExclusive(&gate);return d;
+ }
+ enum Align {Idle, Resume, Previous, Following, TakeNext, Hold, Cue, Cued};
+ Align align=Idle;
+ vector<BYTE> prior;
+ bool different=false;
+ ULONGLONG deadline=0;
+ atomic<ULONGLONG> first{0};
+ const BYTE* picture() const {return behind?selectedPicture.data():copy;}
+ void ResetLocked(){
+  rejectRepeats=0;retryAllowed=false;vector<BYTE>().swap(leadPicture);
+  ++ticket;deferred=0;align=Idle;behind=0;manualFrame=false;different=false;
+  trail.clear();vector<BYTE>().swap(prior);vector<BYTE>().swap(selectedPicture);burst=0;lastForward=0;
+ }
+ void Reset(){AcquireSRWLockExclusive(&gate);ResetLocked();ReleaseSRWLockExclusive(&gate);}
+ // The frame time is latched by the video callback. The input clock can
+ // be several tenths behind, while sampling at click time adds UI latency.
+ double PausePosition(double input){
+  auto origin=first.load();
+  if(!origin||rate!=1||seekAt||maxFPS.load())return input;
+  AcquireSRWLockShared(&gate);
+  auto shownAt=prev;
+  ReleaseSRWLockShared(&gate);
+  if(shownAt<origin)return input;
+  double t=(shownAt-origin)*.001;
+  return fabs(t-input)<.8 ? min(t,lengthSec) : input;
+ }
+ // Some AVI demuxers deliver the first picture after a coarser seek.
+ double leadTime(double seconds) const {
+  if(ext==L".avi")return max(seconds,.34);
+  if(fps>=20&&fps<=30)return max(seconds,3.6/fps);
+  return seconds;
+ }
+ bool StepPicture(int dir,double target){
+  bool advance=false,replay=false;
+  AcquireSRWLockExclusive(&gate);
+  if(!copy||!w){ReleaseSRWLockExclusive(&gate);return false;}
+  if(align!=Idle&&align!=Hold&&align!=Cue&&align!=Cued){ReleaseSRWLockExclusive(&gate);return false;}
+  size_t bytes=size_t(pitch)*h;
+  // Stepping inside the cached trail does not invalidate the pre-cued decoder.
+  if(align!=Cued)vector<BYTE>().swap(leadPicture);
+  rejectRepeats=0;
+  manualFrame=true;
+  auto now=GetTickCount64();
+  burst=dir>0?(lastForward&&now-lastForward<190?burst+1:1):0;
+  lastForward=dir>0?now:0;
+  if(dir<0&&behind<(int)trail.size())++behind;
+  else if(dir>0&&behind)--behind;
+  else if(dir>0&&align!=Hold&&!(align==Cued&&(cueBehind||lead))){
+   align=Idle;++ticket;if(trail.size()==4){
+    rotate(trail.begin(),trail.begin()+1,trail.end());
+    trail.back()=Pack(bytes);
+   }else trail.push_back(Pack(bytes));advance=true;
+  }else{
+   if(behind)memcpy(copy,picture(),bytes);
+   trail.clear();behind=0;different=false;prior.clear();
+   ++ticket;align=dir<0?Previous:Following;deadline=GetTickCount64()+1100;replay=true;
+  }
+  if(behind&&!Expand(behind,selectedPicture)){
+   ResetLocked();ReleaseSRWLockExclusive(&gate);return false;
+  }
+  if(!behind)vector<BYTE>().swap(selectedPicture);
+  ReleaseSRWLockExclusive(&gate);
+  if(advance)media_player_next_frame(mp);
+  else if(replay){
+   media_player_set_pause(mp,0);
+   media_player_set_time(mp,llround(max(0.,target-leadTime(.16))*1000));
+  }else InvalidateRect(view,nullptr,false);
+  return true;
+ }
+ // Re-align the muted decoder while paused. The user can still browse the
+ // history, whose newest picture stays in copy throughout the seek.
+ void PrepareResume(double target,bool latest){
+  AcquireSRWLockExclusive(&gate);
+  int index=latest?0:behind;
+  if(latest)target+=behind/fps;
+  if(!manualFrame||!copy||target<.25||lengthSec-target<.55||
+     (align==Cued&&cueBehind==index)||(latest&&align!=Idle)||
+     (align!=Idle&&align!=Cued&&align!=Hold)){
+   ReleaseSRWLockExclusive(&gate);return;
+  }
+  // Leave one decoded picture of runway. Some VLC outputs discard
+  // the first pending picture when restarting their presentation clock.
+  cueBehind=index;lead=index<(int)trail.size();
+  int anchor=index+int(lead);
+  if(anchor&&!Expand(anchor,prior)){prior.clear();ReleaseSRWLockExclusive(&gate);return;}
+  ++ticket;align=Cue;different=false;deadline=GetTickCount64()+950;
+  ReleaseSRWLockExclusive(&gate);
+  if(rate==1&&fps>=1)compensated=audio_set_delay(mp,llround(min(16667.,500000./fps)))==0;
+  media_player_set_pause(mp,0);
+  media_player_set_time(mp,llround(max(0.,target-leadTime(.15))*1000));
+ }
+ bool Rejoin(double target){
+  AcquireSRWLockExclusive(&gate);
+  if((align==Cue||align==Cued)&&behind==cueBehind&&behind){
+   memcpy(copy,picture(),size_t(pitch)*h);behind=cueBehind=0;
+  }
+  if(align==Cued&&!behind&&!cueBehind){first=0;
+   auto stale=std::move(leadPicture);
+   ResetLocked();
+   if(stale.size()==size_t(pitch)*h&&memcmp(stale.data(),copy,stale.size())){
+    leadPicture.swap(stale);rejectRepeats=2;
+   }
+   ReleaseSRWLockExclusive(&gate);
+
+   return false;
+  }
+  if(align==Cue&&!behind&&!cueBehind){lead=false;
+   align=Resume;resumeTarget=target;retryAllowed=true;manualFrame=false;trail.clear();vector<BYTE>().swap(prior);vector<BYTE>().swap(selectedPicture);ReleaseSRWLockExclusive(&gate);return true;
+  }
+  if(!manualFrame||!copy){ReleaseSRWLockExclusive(&gate);return false;}
+  if(behind)memcpy(copy,picture(),size_t(pitch)*h);
+  double preroll=burst>=3&&rate==1&&fps>=24&&GetTickCount64()-lastForward<260 ? .12 : .15;
+  ResetLocked();align=Resume;resumeTarget=target;retryAllowed=true;deadline=GetTickCount64()+950;
+  ReleaseSRWLockExclusive(&gate);
+  media_player_set_pause(mp,0);media_player_set_time(mp,llround(max(0.,target-leadTime(preroll))*1000));
+  return true;
+ }
+
  static unsigned Format(V* user,char* chroma,unsigned* x,unsigned* y,unsigned* pitches,unsigned* rows){
  auto& b=*(Builtin*)*user;
  if(!*x||!*y||*x>32768||*y>32768)return 0;
  AcquireSRWLockExclusive(&b.gate);
- b.sw=*x;b.sh=*y;double ratio=min(1.,double(b.limit)/max(*x,*y));
+ b.ResetLocked();b.sw=*x;b.sh=*y;double ratio=min(1.,double(b.limit)/max(*x,*y));
  b.w=*x=max(2L,lround(*x*ratio));b.h=*y=max(2L,lround(*y*ratio));*pitches=b.pitch=(*x*4+31)&~31u;*rows=(*y+31)&~31u;
  memcpy(chroma,"RV32",4);int n=b.pitch * (*rows);
  _aligned_free(b.raw);_aligned_free(b.copy);b.raw=(BYTE*)_aligned_malloc(n,32);b.copy=(BYTE*)_aligned_malloc(n,32);
@@ -253,17 +437,62 @@ struct Builtin {
  static void Show(V p,V data){
  auto& b=*(Builtin*)p;auto now=GetTickCount64();int cap=b.maxFPS;
  if(!b.stepping&&(IsIconic(hw)||(cap&&now+3<b.prev+1000/cap)))return;
- if(!TryAcquireSRWLockExclusive(&b.gate)){++b.skips;return;}
- if(data&&data==b.raw&&b.copy){memcpy(b.copy,data,b.h*b.pitch);b.prev=now;}
+ // A paint may be reading the previous image. Preserve the incoming frame.
+ AcquireSRWLockExclusive(&b.gate);
+ if(!b.first)b.first=now;
+ if(b.rejectRepeats&&data==b.raw&&data){
+  bool stale=!memcmp(data,b.leadPicture.data(),b.leadPicture.size());
+  if(!stale||!--b.rejectRepeats){b.rejectRepeats=0;vector<BYTE>().swap(b.leadPicture);}
+  if(stale){ReleaseSRWLockExclusive(&b.gate);return;}
+ }
+ if(b.align==Hold||b.align==Cued){ReleaseSRWLockExclusive(&b.gate);return;}
+ if(b.align!=Idle&&data==b.raw&&data&&b.copy){
+  size_t bytes=size_t(b.pitch)*b.h;
+  const int anchor=b.cueBehind+int(b.lead);
+  const BYTE* ref=(b.align==Cue&&anchor)?b.prior.data():b.copy;
+  bool match=true;
+  for(unsigned y=0;y<b.h&&match;y+=3)
+   match=!memcmp(b.raw+y*b.pitch,ref+y*b.pitch,b.w*4);
+  if(b.align==TakeNext&&!match){
+   memcpy(b.copy,b.raw,bytes);b.align=Hold;PostMessage(hw,WM_APP+12,1,b.ticket);
+   ReleaseSRWLockExclusive(&b.gate);return;
+  }
+  if(!match){
+   b.different=true;
+   if(b.align==Previous)b.prior.assign(b.raw,b.raw+bytes);
+  }
+  if((match&&b.different)||now>=b.deadline){
+   if(b.align==Following&&now<b.deadline){b.align=TakeNext;ReleaseSRWLockExclusive(&b.gate);return;}
+   if(b.align==Cue){
+    if(match&&b.different&&b.lead)b.leadPicture=std::move(b.prior);
+    vector<BYTE>().swap(b.prior);b.align=match&&b.different?Cued:Hold;
+    PostMessage(hw,WM_APP+12,1,b.ticket);
+    ReleaseSRWLockExclusive(&b.gate);return;
+   }
+   if(b.align==Resume&&b.retryAllowed&&!match&&now>=b.deadline){
+    b.retryAllowed=false;b.deadline=now+1250;
+    if(PostMessage(hw,WM_APP+13,0,b.ticket)){ReleaseSRWLockExclusive(&b.gate);return;}
+   }
+   bool back=b.align!=Resume;
+   if(back&&!b.prior.empty()){b.selectedPicture=b.prior;b.trail.push_back(std::move(b.prior));b.behind=1;}
+   b.align=back?Hold:Idle;
+   PostMessage(hw,WM_APP+12,back,b.ticket);
+  }
+  ReleaseSRWLockExclusive(&b.gate);return;
+ }
+
+if(data&&data==b.raw&&b.copy){std::swap(b.copy,b.raw);b.prev=now;}
  ReleaseSRWLockExclusive(&b.gate);
  if(!b.waiting.exchange(true))PostMessage(hw,WM_APP+2,0,0);else ++b.skips;
  }
  bool Open(){
  if(!Setup())return false;
  limit=eco==5?320:eco==10?480:eco>0?640:1280;
- maxFPS=eco==1?15:eco;prev=0;waiting=false;stepping=false;skips=0;
- const char* opts[]={"--no-plugins-cache","--no-media-library","--no-video-title-show","--no-osd","--no-spu","--no-sub-autodetect-file","--avcodec-threads=2",gpu?"--avcodec-hw=any":"--avcodec-hw=none","--drop-late-frames","--skip-frames","--quiet","--no-stats"};
- ctx=newInst(sizeof(opts)/sizeof(*opts),opts);if(!ctx)return false;
+ maxFPS=eco==1?15:eco;compensated=false;first=0;prev=0;waiting=false;stepping=false;skips=0;
+ // Shorten the decoded queue only on fixed local drives.
+ const bool local=path.size()>2 && path[1]==L':' && GetDriveTypeW(path.substr(0,3).c_str())==DRIVE_FIXED;
+ const char* opts[]={"--no-plugins-cache","--no-media-library","--no-video-title-show","--no-osd","--no-spu","--no-sub-autodetect-file","--avcodec-threads=2",gpu?"--avcodec-hw=any":"--avcodec-hw=none","--drop-late-frames","--skip-frames","--quiet","--no-stats","--file-caching=60"};
+ ctx=newInst(int(sizeof(opts)/sizeof(*opts))-(local?0:1),opts);if(!ctx)return false;
  string name(path.size()*4+1,0);WideCharToMultiByte(CP_UTF8,0,path.c_str(),-1,name.data(),name.size(),nullptr,nullptr);
  V media=media_new_path(ctx,name.c_str());if(!media)return false;
  mp=media_player_new_from_media(media);media_release(media);if(!mp)return false;
@@ -273,7 +502,7 @@ struct Builtin {
  void Close(){
  if(mp){media_player_stop(mp);media_player_release(mp);mp=nullptr;}
  if(ctx){release(ctx);ctx=nullptr;}
- _aligned_free(raw);_aligned_free(copy);raw=copy=nullptr;w=h=0;
+ Reset();_aligned_free(raw);_aligned_free(copy);raw=copy=nullptr;w=h=0;
  }
 } vl;
 int rendered=0;
@@ -291,7 +520,7 @@ void DrawBuilt(HDC dc){
  int a=max(1L,lround(w*ratio)),d=max(1L,lround(h*ratio));
  int saved=SaveDC(dc);SetGraphicsMode(dc,GM_ADVANCED);float co=rot==0?1:rot==2?-1:0,si=rot==1?1:rot==3?-1:0,m=mirror?-1:1;
  XFORM xf={co*m,si,-si*m,co,(r.left+r.right)*.5f,(r.top+r.bottom)*.5f};SetWorldTransform(dc,&xf);
- SetStretchBltMode(dc,COLORONCOLOR);StretchDIBits(dc,-a/2,-d/2,a,d,int(c.left*w),int(c.top*h),max(1,int(w/zoom)),max(1,int(h/zoom)),preview.visible?preview.rgb.data():vl.copy,&bi,DIB_RGB_COLORS,SRCCOPY);RestoreDC(dc,saved);
+ SetStretchBltMode(dc,COLORONCOLOR);StretchDIBits(dc,-a/2,-d/2,a,d,int(c.left*w),int(c.top*h),max(1,int(w/zoom)),max(1,int(h/zoom)),preview.visible?preview.rgb.data():vl.picture(),&bi,DIB_RGB_COLORS,SRCCOPY);RestoreDC(dc,saved);
  }
  ReleaseSRWLockShared(&vl.gate);
 }
@@ -334,19 +563,19 @@ void Seek(double sec,bool loop=false){
  frameIndex=-1;pos=seekPos=clamp(sec,0.,max(0.,lengthSec-.001));ended=false;
  seekAt=GetTickCount64();
  if(!loop){quiet=seekAt+(internal?150:100);Gain();SetTimer(hw,2,55,nullptr);}
- if(internal){vl.stepping=paused;vl.media_player_set_time(vl.mp,llround(pos*1000));preview.visible=false;if(paused)SetTimer(hw,6,55,nullptr);}
+ if(internal){KillTimer(hw,11);vl.ClearDelay();vl.Reset();vl.first=0;vl.stepping=paused;vl.media_player_set_time(vl.mp,llround(pos*1000));preview.visible=false;if(paused)SetTimer(hw,6,55,nullptr);}
  else if(FAILED(player->me->SetCurrentTime(pos))){Switch(L"fallback");return;}
  if(frames&&!frames->Show(pos,true))PostMessage(hw,WM_APP+1,generation,0);
  ResetWatch();SubText();Redraw();
 }
 void Toggle(){
  if(!ready)return;
- frameIndex=-1;if(!paused){pos=Current();paused=true;Gain();if(internal){vl.stepping=true;vl.media_player_set_pause(vl.mp,1);}else player->Pause();if(frames)KillTimer(hw,9);}
+ frameIndex=-1;if(!paused){pos=Current();paused=true;Gain();if(internal){vl.ClearDelay();pos=vl.PausePosition(pos);vl.stepping=true;vl.media_player_set_pause(vl.mp,1);}else player->Pause();if(frames)KillTimer(hw,9);}
  else{
- KillTimer(hw,6);preview.Clear();
+ KillTimer(hw,11);KillTimer(hw,6);preview.Clear();
  if(ended&&internal){Begin(true,false);return;}
  if(ended)Seek(0);paused=false;
- if(internal){vl.stepping=false;vl.media_player_set_pause(vl.mp,0);}else player->Play();if(frames){SetTimer(hw,9,frames->wake?45:10,nullptr);frames->Schedule(pos);}Gain();}
+ if(internal){if(vl.Rejoin(pos)){quiet=GetTickCount64()+1150;SetTimer(hw,2,55,nullptr);}vl.first=0;vl.stepping=false;vl.media_player_set_pause(vl.mp,0);}else player->Play();if(frames){SetTimer(hw,9,frames->wake?45:10,nullptr);frames->Schedule(pos);}Gain();}
  ResetWatch();Redraw();
 }
 double frameBase=0;
@@ -363,18 +592,25 @@ void Step(int dir){
  // Accumulate successive clicks from the requested frame even while seeking.
  long long ix=frameIndex>=0?frameIndex:ended?llround(lengthSec*f)-1:llround(pos*f);
  long long next=clamp(ix+dir,0LL,max(0LL,llround(lengthSec*f)-1));
+ if(internal&&paused&&vl.Defer(dir))return;
  if(frameIndex==next)return;
+ if(internal&&!ended&&!preview.visible&&!drag&&vl.StepPicture(dir,next/f)){
+  KillTimer(hw,6);frameIndex=next;pos=next/f;
+  if(dir<0)vl.PrepareResume(pos,true);
+  SetTimer(hw,11,520,nullptr);
+  SubText();Redraw();return;
+ }
  Seek((next+(internal?.1:.12))/f);
  frameIndex=next;
 }
 S RateText(){wchar_t b[48];swprintf(b,48,L"%.3g×",rate);return b;}
 void Speed(double v){
  rate=clamp(v,.5,2.);
- if(ready){if(internal)vl.media_player_set_rate(vl.mp,rate);else if(FAILED(player->me->SetPlaybackRate(rate))){rate=player->me->GetPlaybackRate();Say(Lbl(L"この速度には対応していません",L"Speed not supported"));}}
+ if(ready){if(internal){vl.ClearDelay();vl.media_player_set_rate(vl.mp,rate);}else if(FAILED(player->me->SetPlaybackRate(rate))){rate=player->me->GetPlaybackRate();Say(Lbl(L"この速度には対応していません",L"Speed not supported"));}}
  ResetWatch();Redraw();
 }
 void CloseEngine(){
- ++generation;KillTimer(hw,6);preview.Clear();KillTimer(hw,1);KillTimer(hw,2);quiet=0;
+ ++generation;KillTimer(hw,11);KillTimer(hw,6);preview.Clear();KillTimer(hw,1);KillTimer(hw,2);quiet=0;
  if(player){player->SetVolume(0);player->Shutdown();player->Release();player=nullptr;}
  vl.Close();ready=false;statsAt=statCpu=statDraw=rendered=0;
 }
@@ -782,7 +1018,7 @@ void Options(){
 }
 void Switch(S k){
  if(k==L"fallback"){Failed();return;}
- if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.2.4 RC9",MB_OK);return;}
+ if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.2.9 Preview",MB_OK);return;}
  if(k==L"O"){Pick(false);return;}
  if(k==L"F4"){Choices({L"B",L"Ctrl+B",L"A",L"delay",L"",L"T",L"H",L"reset",L"rate",L"",L"Ctrl+PageUp",L"Ctrl+PageDown",L"binding",L"Ctrl+Shift+P"});return;}
  if(k==L"context"){Choices({L"O",L"Space",L"Home",L"Ctrl+plus",L"Ctrl+minus",L"Ctrl+0",L"Ctrl+C",L"Ctrl+S",L"R",L"S",L"rate",L"P",L"options",L"F",L"f2",L"F4"});return;}
@@ -912,10 +1148,76 @@ LRESULT CALLBACK LabelProc(HWND h,UINT m,WPARAM w,LPARAM l){
  if(m==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);FillRect(dc,&r,shade);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,0xffffff);SelectObject(dc,h==subtitle?subFont:normal);
  wchar_t buf[2048];GetWindowText(h,buf,2048);r.left+=5;r.right-=5;DrawText(dc,buf,-1,&r,DT_CENTER|DT_NOPREFIX|(h==subtitle?DT_WORDBREAK:DT_VCENTER|DT_SINGLELINE));EndPaint(h,&ps);return 0;}
  return DefWindowProc(h,m,w,l);}
+
+constexpr wchar_t instanceKey[]=L"Local\\NASVIdeo.Single.3A5F4C91";
+constexpr DWORD openTag=0x3A5F4C91;
+vector<vector<S>> pendingOpen;
+
+// 0 owns the mutex, 1 forwarded, -1 failed. A closing owner may hand off.
+int ClaimPlayer(HANDLE lock){
+ if(!lock)return -1;
+ S data;
+ for(const auto& path:files){
+  wchar_t full[32768];
+  DWORD len=GetFullPathNameW(path.c_str(),32768,full,nullptr);
+  data+=len&&len<32768&&PathIsRelativeW(path.c_str())&&!PathIsURLW(path.c_str())?S(full):path;
+  data.push_back(0);
+ }
+ for(int i=0;i<200;i++){
+  DWORD wait=WaitForSingleObject(lock,i?25:0);
+  if(wait==WAIT_OBJECT_0||wait==WAIT_ABANDONED)return 0;
+  if(wait!=WAIT_TIMEOUT)return -1;
+  HWND target=nullptr;
+  while((target=FindWindowExW(nullptr,target,L"NASVIdeo.Direct",nullptr))){
+   if(!GetPropW(target,instanceKey))continue;
+   DWORD pid=0;GetWindowThreadProcessId(target,&pid);
+   if(pid)AllowSetForegroundWindow(pid);
+   COPYDATASTRUCT cd={openTag,DWORD(data.size()*sizeof(wchar_t)),data.data()};
+   DWORD_PTR result=0;
+   if(!SendMessageTimeoutW(target,WM_COPYDATA,0,(LPARAM)&cd,SMTO_ABORTIFHUNG|SMTO_BLOCK,3000,&result))return -1;
+   if(result)return 1;
+   break;
+  }
+ }
+ return -1;
+}
 LRESULT CALLBACK Handle(HWND h,UINT msg,WPARAM w,LPARAM l){
  int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);
  switch(msg){
+ case WM_COPYDATA:{
+  auto cd=(const COPYDATASTRUCT*)l;
+  if(done||!cd||cd->dwData!=openTag||cd->cbData>262144||cd->cbData%sizeof(wchar_t)||
+     (cd->cbData&&!cd->lpData)||pendingOpen.size()>=64)return FALSE;
+  vector<S> paths;
+  auto p=(const wchar_t*)cd->lpData;
+  size_t count=cd->cbData/sizeof(wchar_t);
+  for(size_t a=0;a<count;){
+   size_t b=a;while(b<count&&p[b])++b;
+   if(b==count||b==a||b-a>=32768)return FALSE;
+   paths.emplace_back(p+a,b-a);a=b+1;
+  }
+  pendingOpen.push_back(std::move(paths));
+  if(!PostMessageW(h,WM_APP+20,0,0)){pendingOpen.pop_back();return FALSE;}
+  return TRUE;}
+ case WM_APP+20:{
+  if(done||pendingOpen.empty())return 0;
+  auto paths=std::move(pendingOpen.front());pendingOpen.erase(pendingOpen.begin());
+  if(IsIconic(h))ShowWindow(h,SW_RESTORE);
+  SetForegroundWindow(h);
+  if(!paths.empty())Queue(std::move(paths));
+  return 0;}
  case WM_APP+1:if(player&&w==generation)Failed();return 0;
+ case WM_APP+13:
+ if(internal&&vl.mp&&!paused&&vl.Retry(unsigned(l))){
+  quiet=GetTickCount64()+1300;SetTimer(hw,2,55,nullptr);Gain();
+ }
+ return 0;
+ case WM_APP+12:
+ if(internal&&vl.mp&&vl.Finish(unsigned(l))){
+  if(w&&paused){vl.media_player_set_pause(vl.mp,1);InvalidateRect(view,nullptr,false);int delta=vl.Pending();for(int i=0;i<abs(delta);i++)Step(delta<0?-1:1);}
+  if(!w&&!paused){quiet=0;KillTimer(hw,2);Gain();}
+ }
+ return 0;
  case WM_APP+2:vl.waiting=false;if(internal&&vl.mp&&!IsIconic(hw)){InvalidateRect(view,nullptr,false);UpdateWindow(view);rendered++;}return 0;
  case WM_CTLCOLORSTATIC:if((HWND)l!=view){SetBkColor((HDC)w,0x3c201b);SetTextColor((HDC)w,0xffffff);return (LRESULT)shade;}break;
  case WM_NCCALCSIZE:return 0;
@@ -962,6 +1264,10 @@ LRESULT CALLBACK Handle(HWND h,UINT msg,WPARAM w,LPARAM l){
  return 0;
  }
  if(done)return 0;
+ if(w==11){
+  KillTimer(hw,11);
+  if(internal&&vl.mp&&paused&&ready&&!drag&&frameIndex>=0)vl.PrepareResume(pos,false);
+ }
  if(w==6){KillTimer(hw,6);if(internal&&paused&&ready&&!drag){preview.visible=preview.Read(pos);InvalidateRect(view,nullptr,false);}}
  if(w==7)preview.Free();
  if(w==4){ShowWindow(note,SW_HIDE);KillTimer(hw,4);}
@@ -990,6 +1296,7 @@ bool Run(HINSTANCE inst){
  note=layer(normal);meter=layer(normal);subtitle=layer(subFont);
  windowOK=true;ShowWindow(hw,SW_SHOW);MapKeys();
  if(!files.empty())Queue(files);else SetWindowText(hw,L"NASVIdeo");
+ SetPropW(hw,instanceKey,(HANDLE)1);
  MSG m;
  while(!done){
  if(frames&&frames->wake&&!paused&&ready&&!IsIconic(hw)&&!drag){
@@ -999,7 +1306,7 @@ bool Run(HINSTANCE inst){
  }
  if(GetMessage(&m,nullptr,0,0)<=0)break;DispatchMessage(&m);
  }
- pos=Current();Save();CloseEngine();DestroyWindow(hw);
+ RemovePropW(hw,instanceKey);pos=Current();Save();CloseEngine();DestroyWindow(hw);
  for(auto f:{normal,large,glyph,subFont,caption,winGlyph,brandFont,clockFont,smallClock})DeleteObject(f);DeleteObject(shade);
  return true;
 }
@@ -1008,8 +1315,11 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int){
  jp=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_JAPANESE;
  for(int i=1;i<n;i++){if(i==1&&(S(v[i])==L"--en"||S(v[i])==L"--ja"))jp=S(v[i])==L"--ja";else files.emplace_back(v[i]);}LocalFree(v);
  wchar_t file[32768];GetModuleFileName(nullptr,file,32768);baseDir=S(file).substr(0,S(file).find_last_of(L"\\/")+1);
+ HANDLE lock=CreateMutexW(nullptr,FALSE,instanceKey);
+ int claim=ClaimPlayer(lock);
+ if(claim){if(lock)CloseHandle(lock);return claim<0?1:0;}
  InitPrefs();CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
- bool ok=Run(inst);CoUninitialize();return ok?0:1;
+ bool ok=Run(inst);CoUninitialize();ReleaseMutex(lock);CloseHandle(lock);return ok?0:1;
 }
 
 

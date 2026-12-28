@@ -4,7 +4,7 @@
 
 A lightweight Windows video player for reviewing footage frame by frame, looping a section and returning to saved moments. [English quick start](#english)
 
-**Windows 10 / 11 x64** · **C++17** · **GPL-3.0-only** · [0.2.4 RC9](https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.2.4-rc.9)
+**Windows 10 / 11 x64** · **C++17** · **GPL-3.0-only** · [0.2.9 Preview](https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.2.9-preview)
 
 > [!IMPORTANT]
 > **現在はソースコードのみの公開です。** GitHub の ZIP には起動用の EXE、インストーラー、内蔵コーデックは含まれません。初めての方は [ビルド手順](#build) から始めてください。
@@ -15,6 +15,10 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 
 <a id="features"></a>
 ## できること
+
+**0.2.9 Preview** では、同じ Windows セッションで別の動画を開くと、起動中のウィンドウで再生します。ファイルを指定せずに再度起動すると、再生を続けたままウィンドウを前面に戻します。
+
+別途 libVLC を使う場合のメモリ使用量と、コマ送り後の再開位置も調整しました。高速操作後のコマ飛びや音声同期は引き続き検証中です。
 
 | やりたいこと | 操作 |
 | --- | --- |
@@ -30,7 +34,7 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 
 ### 1. ソースとツールを用意する
 
-1. [RC9 のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.4-rc.9.zip) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
+1. [0.2.9 Preview のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9-preview.zip) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
 2. [LLVM-MinGW の Releases](https://github.com/mstorsjo/llvm-mingw/releases) から、Windows 用の **UCRT・x86_64** 版を取得して展開します。ビルド確認に使用した版は `20261215` です。
 3. ソースの `build.ps1` があるフォルダーで PowerShell を開きます。
 
@@ -103,7 +107,7 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 <details>
 <summary>動画を選択できるのに再生できません</summary>
 
-公開版は Windows Media Foundation を使います。RC9 の標準再生経路は MP4、AVI、WMV が対象です。同じ拡張子でも映像・音声コーデックによっては再生できません。MKV や WebM などはファイル選択画面に表示されますが、RC9 では別途 libVLC が必要です。
+公開版は Windows Media Foundation を使います。標準再生経路は MP4、AVI、WMV が対象です。同じ拡張子でも映像・音声コーデックによっては再生できません。MKV や WebM などはファイル選択画面に表示されますが、この版では別途 libVLC が必要です。
 
 過去の評価版から設定を引き継いだ場合は、F2 で「通常再生」を選び、「GPUデコードを試す（内蔵）」をオフにします。右下の設定でも「内蔵を優先（次回から）」と「MP4 内蔵フレーム同期」をオフにしてください。特定の動画で再生方式が自動で変わる場合は、F2 の「カクつき検知・自動最適化」から「再生方式の自動最適化」をオフにして再度開きます。
 
@@ -132,9 +136,11 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 <a id="english"></a>
 ## English quick start
 
-**RC9 is a source-only preview for Windows 10 / 11 x64.** The repository contains the native C++ player, its icon and a PowerShell build script. No installer, prebuilt player, legacy compatibility app or codec bundle is included.
+Opening another video reuses the current window in the same Windows session. Launching without a file restores the window and keeps playback running. This preview also adjusts memory use and frame-step recovery with optional libVLC. Frame accuracy and audio sync after rapid stepping are still under evaluation.
 
-1. Extract the [RC9 source archive](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.4-rc.9.zip) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
+**0.2.9 is a source-only preview for Windows 10 / 11 x64.** The repository contains the native C++ player, its icon and a PowerShell build script. No installer, prebuilt player, legacy compatibility app or codec bundle is included.
+
+1. Extract the [0.2.9 Preview source archive](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9-preview.zip) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
 2. Open PowerShell in the directory containing `build.ps1`. Replace the example path with the directory containing `clang++.exe` and `windres.exe`. Omit `-ToolchainBin` and its argument if both tools are on PATH.
 
 ```powershell
