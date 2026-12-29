@@ -10,6 +10,8 @@
 
 ## ダウンロード
 
+**アイコンを更新しました。** バージョンは 0.3.0 Open Beta 1 のままです。赤紫の新アイコンに切り替えるには、本体を終了して通常版を再インストールするか、新しいポータブル版を別フォルダーに展開してください。再生機能に変更はありません。
+
 Windows 10 / 11 x64 · Windows Media Foundation · 日本語・英語
 
 > **このバージョンは未署名です。** 実行・展開前に [SHA-256 一覧](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/SHA256SUMS.txt) と[照合](SIGNING.md)してください。Windows の保護機能は無効にしないでください。

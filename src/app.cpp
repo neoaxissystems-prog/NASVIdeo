@@ -24,7 +24,7 @@ constexpr bool WindowsOnly = true;
 using namespace std;
 using S=wstring;
 HWND hw,view;
-HICON icon;
+HICON icon,captionIcon;
 HFONT normal,large,glyph;
 
 int width=900,height=570,vol=70,drag,score,miss,steps;
@@ -1229,7 +1229,7 @@ void Paint(HWND h){
   Text(d,errorHint,c,H/2+6,W-32,normal,0xe3cbbb);
   Text(d,Lbl(L"クリックで別の動画を開く　・　F1 で対応形式を確認",L"Click to open another video  ·  F1 for supported formats"),c,H/2+34,W-30,normal,0xff8fb4);
  }else{Text(d,Lbl(L"動画を開く",L"Open video"),width/2,height/2-25,480,large);Text(d,Lbl(L"クリックまたはドラッグ＆ドロップ",L"Click or drop a file here"),width/2,height/2+6,480,normal,0xbba99e);}}
- if(!full&&ps.rcPaint.top<41){Box(d,0,0,W,41,0x281c16);DrawIconEx(d,17,8,icon,24,24,0,nullptr,3);
+ if(!full&&ps.rcPaint.top<41){Box(d,0,0,W,41,0x281c16);DrawIconEx(d,17,8,captionIcon?captionIcon:icon,24,24,0,nullptr,3);
  Text(d,L"NASVIdeo",96,20,106,brandFont);
  Text(d,title,c-78,20,W-510,normal,0xe3cbbb);
  Text(d,privacy?Lbl(L"履歴オフ",L"Private"):Lbl(L"ツール  F4",L"Tools  F4"),W-280,20,78,normal);
@@ -1410,9 +1410,13 @@ bool Run(HINSTANCE inst){
  brandFont=Font(19,L"Segoe UI Semibold",600);clockFont=Font(17,L"Consolas");smallClock=Font(14,L"Consolas");normal=Font(15,L"Yu Gothic UI");large=Font(19,L"Yu Gothic UI",600);caption=Font(16,L"Segoe UI",600);
  wchar_t fontPath[MAX_PATH];GetWindowsDirectory(fontPath,MAX_PATH);auto icons=PathFileExistsW((S(fontPath)+L"\\Fonts\\SegoeIcons.ttf").c_str())?L"Segoe Fluent Icons":L"Segoe MDL2 Assets";
  glyph=Font(20,icons);winGlyph=Font(14,icons);
- emblem=(HICON)LoadImageW(inst,MAKEINTRESOURCE(1),IMAGE_ICON,64,64,LR_SHARED);
+ emblem=(HICON)LoadImageW(inst,MAKEINTRESOURCE(1),IMAGE_ICON,64,64,0);
+ captionIcon=(HICON)LoadImageW(inst,MAKEINTRESOURCE(1),IMAGE_ICON,24,24,0);
  hw=CreateWindowEx(WS_EX_ACCEPTFILES,wc.lpszClassName,(title+L"  —  NASVIdeo").c_str(),0x02cf0000,(GetSystemMetrics(0)-width)/2,(GetSystemMetrics(1)-height)/2,width,height,nullptr,nullptr,inst,nullptr);
  if(!hw)return false;
+ HICON small=(HICON)LoadImageW(inst,MAKEINTRESOURCE(1),IMAGE_ICON,GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),0);
+ if(small)SendMessageW(hw,WM_SETICON,ICON_SMALL,(LPARAM)small);
+ SendMessageW(hw,WM_SETICON,ICON_BIG,(LPARAM)icon);
  view=CreateWindowEx(0,L"STATIC",L"",0x48000004,0,41,width,height-167,hw,nullptr,inst,nullptr);
  if(!view)return false;
 
@@ -1432,6 +1436,9 @@ bool Run(HINSTANCE inst){
  if(GetMessage(&m,nullptr,0,0)<=0)break;DispatchMessage(&m);
  }
  RemovePropW(hw,instanceKey);pos=Current();Save();CloseEngine();DestroyWindow(hw);
+ if(small)DestroyIcon(small);
+ if(captionIcon)DestroyIcon(captionIcon);
+ if(emblem)DestroyIcon(emblem);
  for(auto f:{normal,large,glyph,subFont,caption,winGlyph,brandFont,clockFont,smallClock})DeleteObject(f);DeleteObject(shade);
  return true;
 }

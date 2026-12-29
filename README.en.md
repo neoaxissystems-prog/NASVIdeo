@@ -10,6 +10,8 @@
 
 ## Download
 
+**New icon, same version.** To get the magenta icon, close NASVIdeo and rerun Setup or extract the new Portable ZIP into a fresh folder. Playback is unchanged.
+
 Windows 10 / 11 x64 · Windows Media Foundation · Japanese and English
 
 > **This build is unsigned.** [Verify](SIGNING.md) the [SHA-256 checksum](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/SHA256SUMS.txt) before running or extracting your download. Keep Windows protections enabled.
