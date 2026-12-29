@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/icon.png" width="42" alt=""> NASVIdeo</h1>
 
-<p align="center">見たい場面を、1コマずつ。区間リピートとブックマークで何度でも。</p>
+<p align="center">コマ送り、区間リピート、ブックマークに対応した軽量動画プレイヤーです。</p>
 
 [**0.3.0 Open Beta 1**](https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.3.0-beta.1) ![Windows x64](https://img.shields.io/badge/Windows-x64-2368af) [![Downloads](https://img.shields.io/github/downloads/neoaxissystems-prog/NASVIdeo/total)](https://github.com/neoaxissystems-prog/NASVIdeo/releases) [![GPL v3](https://img.shields.io/badge/license-GPL--3.0--only-6741a5)](LICENSE)
 
