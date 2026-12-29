@@ -37,7 +37,7 @@ F1 で対応形式と利用条件、F2 で再生情報を確認できます。�
 
 ### 1. ソースとツールを用意する
 
-1. [0.3.0 Open Beta 1 のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Source.zip) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
+1. [0.3.0 Open Beta 1 のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Source.zip?icon=65d4feb) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
 2. [LLVM-MinGW の Releases](https://github.com/mstorsjo/llvm-mingw/releases) から、Windows 用の **UCRT・x86_64** 版を取得して展開します。ビルド確認に使用した版は `20261215` です。
 3. ソースの `build.ps1` があるフォルダーで PowerShell を開きます。
 

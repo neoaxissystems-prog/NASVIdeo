@@ -14,12 +14,12 @@
 
 Windows 10 / 11 x64 · Windows Media Foundation · Japanese and English
 
-> **This build is unsigned.** [Verify](SIGNING.md) the [SHA-256 checksum](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/SHA256SUMS.txt) before running or extracting your download. Keep Windows protections enabled.
+> **This build is unsigned.** [Verify](SIGNING.md) the [SHA-256 checksum](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/SHA256SUMS.txt?icon=65d4feb) before running or extracting your download. Keep Windows protections enabled.
 
 | Edition | Getting started |
 | --- | --- |
-| [Installer](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Setup-x64.exe) | Close the player and run Setup. It registers NASVIdeo in Open with for the current user. |
-| [Portable](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Portable-x64.zip) | Extract the entire ZIP and run NASVIdeo.exe. |
+| [Installer](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Setup-x64.exe?icon=65d4feb) | Close the player and run Setup. It registers NASVIdeo in Open with for the current user. |
+| [Portable](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Portable-x64.zip?icon=65d4feb) | Extract the entire ZIP and run NASVIdeo.exe. |
 
 Neither edition changes your default apps. **No codecs are bundled.** This includes H.264, HEVC and AAC decoders that may require additional patent licenses. Playback depends on the codecs available in Windows.
 

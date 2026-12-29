@@ -16,7 +16,7 @@ Place sample.srt next to sample.mp4. Press **S** to remove an active subtitle an
 
 ## Build
 
-1. Extract the [0.3.0 Open Beta 1 source archive](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Source.zip) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
+1. Extract the [0.3.0 Open Beta 1 source archive](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Source.zip?icon=65d4feb) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
 2. Open PowerShell in the directory containing `build.ps1`. Replace the example path with the directory containing `clang++.exe` and `windres.exe`. Omit `-ToolchainBin` and its argument if both tools are on PATH.
 
 ```powershell

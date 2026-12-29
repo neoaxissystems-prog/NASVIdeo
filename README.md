@@ -14,12 +14,12 @@
 
 Windows 10 / 11 x64 · Windows Media Foundation · 日本語・英語
 
-> **このバージョンは未署名です。** 実行・展開前に [SHA-256 一覧](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/SHA256SUMS.txt) と[照合](SIGNING.md)してください。Windows の保護機能は無効にしないでください。
+> **このバージョンは未署名です。** 実行・展開前に [SHA-256 一覧](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/SHA256SUMS.txt?icon=65d4feb) と[照合](SIGNING.md)してください。Windows の保護機能は無効にしないでください。
 
 | 種類 | 使い方 |
 | --- | --- |
-| [通常版（インストーラー）](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Setup-x64.exe) | 本体を終了してから実行します。現在のユーザーの「プログラムから開く」に登録されます。 |
-| [ポータブル版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Portable-x64.zip) | ZIP をすべて展開し、NASVIdeo.exe を実行します。 |
+| [通常版（インストーラー）](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Setup-x64.exe?icon=65d4feb) | 本体を終了してから実行します。現在のユーザーの「プログラムから開く」に登録されます。 |
+| [ポータブル版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Portable-x64.zip?icon=65d4feb) | ZIP をすべて展開し、NASVIdeo.exe を実行します。 |
 
 どちらも既定のアプリを変更しません。**コーデックは同梱していません。** 追加の特許許諾が必要となり得る H.264、HEVC、AAC などのデコーダーも対象です。 再生できる形式は Windows の構成によります。
 
