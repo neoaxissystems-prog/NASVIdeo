@@ -24,6 +24,7 @@ struct DirectFrames{
  }
  DWORD count=0,lost=0;bool eof=false;
  static constexpr DWORD video=MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+ HRESULT sourceStatus=S_OK;
  bool Open(HMODULE lib,decltype(&MFCreateAttributes) attrs){
  static auto rw=LoadLibraryExW(L"mfreadwrite.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
  static auto dx=LoadLibraryExW(L"d3d11.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -40,7 +41,8 @@ struct DirectFrames{
  ComPtr<IMFDXGIDeviceManager> mgr;UINT token;OK24(make(&token,&mgr));OK24(mgr->ResetDevice(dev.Get(),token));
  ComPtr<IMFAttributes> a;OK24(attrs(&a,3));OK24(a->SetUnknown(MF_SOURCE_READER_D3D_MANAGER,mgr.Get()));
  OK24(a->SetUINT32(MF_LOW_LATENCY,TRUE));
- OK24(reader(path.c_str(),a.Get(),&rd));
+ sourceStatus=reader(path.c_str(),a.Get(),&rd);
+ if(FAILED(sourceStatus))return false;
  ComPtr<IMFMediaType> mtv,au,req;GUID sub;UINT64 n;
  OK24(rd->GetNativeMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM,0,&au));
  OK24(rd->GetNativeMediaType(video,0,&mtv));OK24(mtv->GetGUID(MF_MT_SUBTYPE,&sub));if(sub!=MFVideoFormat_H264)return false;

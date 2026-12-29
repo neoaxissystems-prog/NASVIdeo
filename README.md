@@ -4,12 +4,12 @@
 
 A lightweight Windows video player for reviewing footage frame by frame, looping a section and returning to saved moments. [English quick start](#english)
 
-**Windows 10 / 11 x64** · **C++17** · **GPL-3.0-only** · [0.2.9.1 Windows](https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.2.9.1-windows)
+**Windows 10 / 11 x64** · **C++17** · **GPL-3.0-only** · [0.3.0 Open Beta 1](https://github.com/neoaxissystems-prog/NASVIdeo/releases/tag/v0.3.0-beta.1)
 
 > [!IMPORTANT]
 > **Windows 再生版**　追加の特許許諾が必要となり得る H.264、HEVC（H.265）、AAC などのデコーダーを含め、コーデックは同梱していません。Windows Media Foundation を使うため、MP4 などの再生可否は Windows の構成と動画の圧縮形式によります。HEVC は拡張機能が必要な場合があります。
 
-[インストーラー版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9.1-windows/NASVIdeo-0291-Windows-Setup-x64.exe) ・ [ポータブル版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9.1-windows/NASVIdeo-0291-Windows-Portable-x64.zip)
+[インストーラー版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Setup-x64.exe) ・ [ポータブル版](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Portable-x64.zip)
 
 未署名の評価版です。インストーラーは現在のユーザーの「プログラムから開く」に登録します。ポータブル版は ZIP をすべて展開し、NASVIdeo.exe を起動してください。どちらも既定のアプリは変更しません。
 
@@ -20,7 +20,7 @@ A lightweight Windows video player for reviewing footage frame by frame, looping
 <a id="features"></a>
 ## できること
 
-**0.2.9.1 の修正**　動画が終わった直後にシークバーを戻して再生を押すと、一時停止してしまう問題を修正しました。終了時に最後のコマまで表示されるようにしました。
+**Open Beta 1 の変更点**　シークバーをドラッグするときの処理を減らし、再生できない場合に原因の候補と次の操作を表示します。インストーラーは更新前にファイルの使用状況を確認します。[動作検証と制限事項](docs/validation-0.3.0-beta.1.md)
 
 同じ Windows セッションで別の動画を開くと、起動中のウィンドウで再生します。ファイルを指定せずに再度起動すると、再生を続けたままウィンドウを前面に戻します。
 
@@ -40,7 +40,7 @@ F1 で対応形式と利用条件、F2 で再生情報を確認できます。�
 
 ### 1. ソースとツールを用意する
 
-1. [0.2.9.1 Windows のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9.1-windows.zip) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
+1. [0.3.0 Open Beta 1 のソース ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.3.0-beta.1.zip) をダウンロードして展開します。開発中の最新版を試す場合は、GitHub の **Code → Download ZIP** を選びます。
 2. [LLVM-MinGW の Releases](https://github.com/mstorsjo/llvm-mingw/releases) から、Windows 用の **UCRT・x86_64** 版を取得して展開します。ビルド確認に使用した版は `20261215` です。
 3. ソースの `build.ps1` があるフォルダーで PowerShell を開きます。
 
@@ -148,13 +148,13 @@ MKV や WebM でも、Windows が映像・音声のいずれかに対応して�
 <a id="english"></a>
 ## English quick start
 
-Version 0.2.9.1 fixes playback after seeking back immediately at the end of a video and ensures the final frame is displayed.
+Open Beta 1 reduces redundant seeks while dragging, explains playback failures and checks for locked files before updating. [Validation and limitations](docs/validation-0.3.0-beta.1.md)
 
 Opening a video reuses the active player. Launching without a file restores the window without interrupting playback.
 
-**Windows 10 / 11 x64, unsigned preview.** No codecs are bundled, including H.264, HEVC and AAC decoders. Playback uses Windows Media Foundation and depends on the codecs available on the PC. HEVC may require a separate extension. [Setup](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9.1-windows/NASVIdeo-0291-Windows-Setup-x64.exe) · [Portable ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.2.9.1-windows/NASVIdeo-0291-Windows-Portable-x64.zip). Extract the entire ZIP before launching.
+**Windows 10 / 11 x64, unsigned preview.** No codecs are bundled, including H.264, HEVC and AAC decoders. Playback uses Windows Media Foundation and depends on the codecs available on the PC. HEVC may require a separate extension. [Setup](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Setup-x64.exe) · [Portable ZIP](https://github.com/neoaxissystems-prog/NASVIdeo/releases/download/v0.3.0-beta.1/NASVIdeo-030-beta1-Portable-x64.zip). Extract the entire ZIP before launching.
 
-1. Extract the [0.2.9.1 Windows source archive](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.2.9.1-windows.zip) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
+1. Extract the [0.3.0 Open Beta 1 source archive](https://github.com/neoaxissystems-prog/NASVIdeo/archive/refs/tags/v0.3.0-beta.1.zip) and the Windows x86_64 UCRT build of [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases).
 2. Open PowerShell in the directory containing `build.ps1`. Replace the example path with the directory containing `clang++.exe` and `windres.exe`. Omit `-ToolchainBin` and its argument if both tools are on PATH.
 
 ```powershell

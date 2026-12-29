@@ -6,18 +6,18 @@
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NASVIdeo"
 !define ROOT "..\build"
 Name "NASVIdeo"
-OutFile "NASVIdeo-0291-Windows-Setup-x64.exe"
+OutFile "NASVIdeo-030-beta1-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\NASVIdeo"
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "NASVIdeo  0.2.9.1 Windows"
-VIProductVersion "0.2.9.1"
+BrandingText "NASVIdeo  0.3.0 Open Beta 1"
+VIProductVersion "0.3.0.1"
 VIAddVersionKey /LANG=1041 "ProductName" "NASVIdeo"
 VIAddVersionKey /LANG=1041 "FileDescription" "NASVIdeo セットアップ"
-VIAddVersionKey /LANG=1041 "FileVersion" "0.2.9.1"
+VIAddVersionKey /LANG=1041 "FileVersion" "0.3.0.1"
 VIAddVersionKey /LANG=1041 "LegalCopyright" "© 2026 Neo Axis Systems"
 VIAddVersionKey /LANG=1041 "CompanyName" "Neo Axis Systems"
 !define MUI_LANGDLL_ALWAYSSHOW
@@ -34,7 +34,7 @@ VIAddVersionKey /LANG=1041 "CompanyName" "Neo Axis Systems"
 !define MUI_HEADERIMAGE_BITMAP "brand1.bmp"
 !define MUI_HEADERIMAGE_UNBITMAP "brand1.bmp"
 !define MUI_INSTFILESPAGE_COLORS "0C193C F7F5FF"
-!define MUI_WELCOMEPAGE_TITLE "NASVIdeo 0.2.9.1 Windows"
+!define MUI_WELCOMEPAGE_TITLE "NASVIdeo 0.3.0 Open Beta 1"
 !define MUI_WELCOMEPAGE_TEXT "$(str0)"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "$(Terms)"
@@ -69,10 +69,10 @@ LangString str5 1041 "64ビット版の Windows が必要です。"
 LangString str5 1033 "64-bit Windows is required."
 LangString str6 1041 "別の場所にある NASVIdeo を先にアンインストールしてください。"
 LangString str6 1033 "Uninstall the copy at the other location first."
-LangString str7 1041 "保存先に既存の NASVIdeo.exe があります。ファイルを移動してから再実行してください。"
-LangString str7 1033 "NASVIdeo.exe already exists here. Move it before installing."
-LangString str8 1041 "NASVIdeo を終了してから、もう一度実行してください。"
-LangString str8 1033 "Close NASVIdeo and try again."
+LangString str7 1041 "保存先に同名のファイルがあります。既存のファイルを確認してください。"
+LangString str7 1033 "A file with the same name already exists. Check the destination before installing."
+LangString str8 1041 "NASVIdeo と関連ファイルを閉じ、書き込み権限を確認してください。"
+LangString str8 1033 "Close NASVIdeo and any open files, then check write permissions."
 LangString str9 1041 "NASVIdeo 本体"
 LangString str9 1033 "NASVIdeo"
 LangString str10 1041 "NASVIdeo 動画"
@@ -81,6 +81,13 @@ LangString str11 1041 "動画プレイヤー"
 LangString str11 1033 "Video player"
 LangString str12 1041 "デスクトップにショートカットを作成"
 LangString str12 1033 "Create desktop shortcut"
+!macro CheckFile FILE
+ IfFileExists "$INSTDIR\${FILE}" 0 +5
+ ClearErrors
+ FileOpen $1 "$INSTDIR\${FILE}" a
+ IfErrors busy
+ FileClose $1
+!macroend
 Function .onInit
  IfSilent skipLanguage
  !insertmacro MUI_LANGDLL_DISPLAY
@@ -92,24 +99,33 @@ Function .onInit
  ${EndIf}
  SetRegView 64
  ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
- StrCmp $0 "" check
+ StrCmp $0 "" fresh
  StrCmp $0 "$INSTDIR" check
  MessageBox MB_OK|MB_ICONSTOP "$(str6)" /SD IDOK
  Abort
- check:
- IfFileExists "$INSTDIR\NASVIdeo.exe" 0 done
- IfFileExists "$INSTDIR\Uninstall.exe" +3
+ fresh:
+ IfFileExists "$INSTDIR\NASVIdeo.exe" conflict
+ IfFileExists "$INSTDIR\LICENSE" conflict
+ IfFileExists "$INSTDIR\Terms-ja.txt" conflict
+ IfFileExists "$INSTDIR\Terms-en.txt" conflict
+ IfFileExists "$INSTDIR\LLVM-License.txt" conflict
+ IfFileExists "$INSTDIR\NSIS-COPYING.txt" conflict
+ IfFileExists "$INSTDIR\Readme.txt" conflict
+ IfFileExists "$INSTDIR\Uninstall.exe" conflict
+ Goto done
+ conflict:
  MessageBox MB_OK|MB_ICONSTOP "$(str7)" /SD IDOK
  Abort
- ClearErrors
- FileOpen $1 "$INSTDIR\NASVIdeo.exe" a
- IfErrors busy
- FileClose $1
- IfFileExists "$INSTDIR\NASVIdeo.Core.exe" 0 done
- ClearErrors
- FileOpen $1 "$INSTDIR\NASVIdeo.Core.exe" a
- IfErrors busy
- FileClose $1
+ check:
+ !insertmacro CheckFile "NASVIdeo.exe"
+ !insertmacro CheckFile "LICENSE"
+ !insertmacro CheckFile "Terms-ja.txt"
+ !insertmacro CheckFile "Terms-en.txt"
+ !insertmacro CheckFile "LLVM-License.txt"
+ !insertmacro CheckFile "NSIS-COPYING.txt"
+ !insertmacro CheckFile "Readme.txt"
+ !insertmacro CheckFile "Uninstall.exe"
+ !insertmacro CheckFile "NASVIdeo.Core.exe"
  Goto done
  busy:
  MessageBox MB_OK|MB_ICONSTOP "$(str8)" /SD IDOK
@@ -120,7 +136,11 @@ Section "$(str9)" Main
  SectionIn RO
  SetShellVarContext current
  SetRegView 64
+ ClearErrors
  SetOutPath "$INSTDIR"
+ WriteUninstaller "$INSTDIR\Uninstall.exe"
+ IfErrors 0 +2
+ Abort
  File "..\build\NASVIdeo.exe"
  File "..\build\LICENSE"
  File "..\build\Terms-ja.txt"
@@ -128,6 +148,8 @@ Section "$(str9)" Main
  File "..\build\LLVM-License.txt"
  File "..\build\NSIS-COPYING.txt"
  File "..\build\Readme.txt"
+ IfErrors 0 +2
+ Abort
  WriteRegStr HKCU "Software\Classes\Applications\NASVIdeo.exe" "FriendlyAppName" "NASVIdeo"
  WriteRegStr HKCU "Software\Classes\Applications\NASVIdeo.exe\DefaultIcon" "" '"$INSTDIR\NASVIdeo.exe",0'
  WriteRegStr HKCU "Software\Classes\Applications\NASVIdeo.exe\shell\open\command" "" '"$INSTDIR\NASVIdeo.exe" "%1"'
@@ -207,7 +229,6 @@ Section "$(str9)" Main
  WriteRegStr HKCU "Software\Classes\.mxf\OpenWithProgids" "NASVIdeo.Video" ""
  WriteRegStr HKCU "Software\NASVIdeo\Capabilities\FileAssociations" ".mxf" "NASVIdeo.Video"
  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
- WriteUninstaller "$INSTDIR\Uninstall.exe"
  IfFileExists "$SMPROGRAMS\NASVIdeo.lnk" doneStart
  ClearErrors
  CreateShortcut "$SMPROGRAMS\NASVIdeo.lnk" "$INSTDIR\NASVIdeo.exe"
@@ -216,7 +237,7 @@ Section "$(str9)" Main
  WriteRegStr HKCU "${KEY}" "StartLink" "$2:$3"
  doneStart:
  WriteRegStr HKCU "${KEY}" "DisplayName" "NASVIdeo"
- WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.2.9.1 Windows"
+ WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.3.0 Open Beta 1"
  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\NASVIdeo.exe"
  WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -240,13 +261,18 @@ Section "Uninstall"
  ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
  StrCmp $0 "$INSTDIR" +2
  Abort
- ClearErrors
- IfFileExists "$INSTDIR\NASVIdeo.Core.exe" 0 readyDelete
- FileOpen $1 "$INSTDIR\NASVIdeo.Core.exe" a
- IfErrors 0 +3
+ !insertmacro CheckFile "NASVIdeo.exe"
+ !insertmacro CheckFile "LICENSE"
+ !insertmacro CheckFile "Terms-ja.txt"
+ !insertmacro CheckFile "Terms-en.txt"
+ !insertmacro CheckFile "LLVM-License.txt"
+ !insertmacro CheckFile "NSIS-COPYING.txt"
+ !insertmacro CheckFile "Readme.txt"
+ !insertmacro CheckFile "NASVIdeo.Core.exe"
+ Goto readyDelete
+ busy:
  MessageBox MB_OK|MB_ICONSTOP "$(str8)" /SD IDOK
  Abort
- FileClose $1
  readyDelete:
  ClearErrors
  Delete "$INSTDIR\NASVIdeo.exe"

@@ -7,7 +7,7 @@ foreach ($file in $files[4..6]) {
     Copy-Item "$PSScriptRoot/installer/$file" $dir -Force
 }
 $paths = foreach ($file in $files) { Join-Path $dir $file }
-Compress-Archive -LiteralPath $paths -DestinationPath "$dir/NASVIdeo-0291-Windows-Portable-x64.zip" -Force
+Compress-Archive -LiteralPath $paths -DestinationPath "$dir/NASVIdeo-030-beta1-Portable-x64.zip" -Force
 & $MakeNSIS /V2 "$PSScriptRoot/installer/rc.nsi"
 if ($LASTEXITCODE) { throw "NSIS failed" }
-Move-Item "$PSScriptRoot/installer/NASVIdeo-0291-Windows-Setup-x64.exe" $dir -Force
+Move-Item "$PSScriptRoot/installer/NASVIdeo-030-beta1-Setup-x64.exe" $dir -Force

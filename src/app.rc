@@ -1,7 +1,7 @@
 ﻿1 ICON "NASVIdeo.ico"
 1 VERSIONINFO
-FILEVERSION 0,2,9,1
-PRODUCTVERSION 0,2,9,1
+FILEVERSION 0,3,0,1
+PRODUCTVERSION 0,3,0,1
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -11,9 +11,9 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "Neo Axis Systems"
    VALUE "FileDescription", "NASVIdeo"
-   VALUE "FileVersion", "0.2.9.1"
+   VALUE "FileVersion", "0.3.0.1"
    VALUE "ProductName", "NASVIdeo"
-   VALUE "ProductVersion", "0.2.9.1 Windows"
+   VALUE "ProductVersion", "0.3.0 Open Beta 1"
   END
  END
  BLOCK "VarFileInfo"

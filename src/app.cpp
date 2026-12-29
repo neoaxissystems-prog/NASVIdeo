@@ -14,6 +14,7 @@ constexpr bool WindowsOnly = true;
 #include <mfplay.h>
 #include <mfmediaengine.h>
 #include <mfapi.h>
+#include <mferror.h>
 #include <shlobj.h>
 #include <bcrypt.h>
 #include <algorithm>
@@ -30,6 +31,7 @@ int width=900,height=570,vol=70,drag,score,miss,steps;
 bool muted,paused,done,ended,ready,repeat,watch,optimize,quality,loaded,blank,maximized;
 double lengthSec,pos,previous,seekPos;
 ULONGLONG start,quiet,grace,last,seekAt;
+S errorTitle,errorHint;
 S path,token,action,settings,title,folder;
 vector<S> lines,files,drop;
 bool jp,full,bar=true,stats,mirror,privacy,resume,prefer,syncMP4,gpu,wheel,internal,manual,automatic,menuActive,windowOK;
@@ -62,23 +64,54 @@ struct Notify:IMFMediaEngineNotify{
 struct Modern{
  IMFMediaEngineEx* me=nullptr;
  decltype(&MFShutdown) stopMF=nullptr;
+ bool startedMF=false;
+ void Clear(){
+  frames.reset();
+  if(me){me->Shutdown();me->Release();me=nullptr;}
+  if(startedMF){stopMF();startedMF=false;}
+ }
  HRESULT Open(){
+  HRESULT hr=TryOpen();
+  if(FAILED(hr))Clear();
+  return hr;
+ }
+ HRESULT TryOpen(){
+ // Throttle repeated failures for unchanged local files only. Never persist paths.
+ struct Rejected {S file;WIN32_FILE_ATTRIBUTE_DATA info;ULONGLONG until;};
+ static Rejected recent[8]{};
+ static unsigned slot=0;
+ WIN32_FILE_ATTRIBUTE_DATA info{};
+ bool local=ext==L".mp4"&&!mirror&&skipDirect!=path&&!PathIsUNCW(path.c_str());
+ bool known=local&&GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&info);
+ if(known)for(auto& r:recent)if(r.file==path){
+  if(GetTickCount64()<r.until&&info.nFileSizeHigh==r.info.nFileSizeHigh&&info.nFileSizeLow==r.info.nFileSizeLow&&
+     !CompareFileTime(&info.ftLastWriteTime,&r.info.ftLastWriteTime)&&!CompareFileTime(&info.ftCreationTime,&r.info.ftCreationTime))
+   return MF_E_UNSUPPORTED_BYTESTREAM_TYPE;
+  r.file.clear();
+ }
  static auto lib=LoadLibraryExW(L"mfplat.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
  if(!lib)return E_FAIL;
  auto startMF=(decltype(&MFStartup))GetProcAddress(lib,"MFStartup");
  auto attrsMF=(decltype(&MFCreateAttributes))GetProcAddress(lib,"MFCreateAttributes");
  stopMF=(decltype(&MFShutdown))GetProcAddress(lib,"MFShutdown");
  if(!startMF||!attrsMF||!stopMF||FAILED(startMF(MF_VERSION,MFSTARTUP_FULL)))return E_FAIL;
+ startedMF=true;
  IMFMediaEngineClassFactory* factory=nullptr;IMFAttributes* attrs=nullptr;
  HRESULT hr=CoCreateInstance(CLSID_MFMediaEngineClassFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory));
  if(FAILED(hr))return hr;
  hr=attrsMF(&attrs,3);if(FAILED(hr)){factory->Release();return hr;}
  auto notify=new Notify();attrs->SetUnknown(MF_MEDIA_ENGINE_CALLBACK,notify);notify->Release();
- if(ext==L".mp4"&&!mirror&&skipDirect!=path&&!PathIsUNCW(path.c_str())){auto trial=make_unique<DirectFrames>();if(trial->Open(lib,attrsMF))frames=std::move(trial);}
+ if(local){auto trial=make_unique<DirectFrames>();if(trial->Open(lib,attrsMF))frames=std::move(trial);
+  // Avoid starting a second resolver for an unrecognized byte stream.
+  else if(trial->sourceStatus==MF_E_UNSUPPORTED_BYTESTREAM_TYPE){
+   if(known)recent[slot++%8]={path,info,GetTickCount64()+30000};
+   attrs->Release();factory->Release();return trial->sourceStatus;
+  }
+ }
  if(!frames)attrs->SetUINT64(MF_MEDIA_ENGINE_PLAYBACK_HWND,(UINT64)view);
  IMFMediaEngine* base=nullptr;hr=factory->CreateInstance(frames?MF_MEDIA_ENGINE_AUDIOONLY:0,attrs,&base);attrs->Release();factory->Release();
  if(FAILED(hr))return hr;hr=base->QueryInterface(IID_PPV_ARGS(&me));base->Release();if(FAILED(hr))return hr;
- BSTR url=SysAllocString(path.c_str());hr=me->SetSource(url);SysFreeString(url);return hr;
+ BSTR url=SysAllocString(path.c_str());if(!url)return E_OUTOFMEMORY;hr=me->SetSource(url);SysFreeString(url);return hr;
  }
  void SetVolume(float v){me->SetVolume(v);}
  HRESULT Play(){return me->Play();}
@@ -89,8 +122,7 @@ struct Modern{
  HRESULT GetNativeVideoSize(SIZE* a,SIZE*){UpdateVideo();return me->GetNativeVideoSize((DWORD*)&a->cx,(DWORD*)&a->cy);}
  HRESULT GetDuration(REFGUID,PROPVARIANT* v){auto t=me->GetDuration();if(!isfinite(t))return E_FAIL;v->hVal.QuadPart=(LONGLONG)(t*1e7);return S_OK;}
  HRESULT GetState(MFP_MEDIAPLAYER_STATE* state){*state=!me->GetReadyState()?MFP_MEDIAPLAYER_STATE_EMPTY:me->IsEnded()?MFP_MEDIAPLAYER_STATE_STOPPED:MFP_MEDIAPLAYER_STATE_PLAYING;return S_OK;}
- void Shutdown(){KillTimer(hw,9);frames.reset();me->Shutdown();}
- void Release(){me->Release();me=nullptr;stopMF();}
+ void Shutdown(){KillTimer(hw,9);Clear();}
 } modern,*player;
 
 int Read(S key,int def){
@@ -636,9 +668,23 @@ void Speed(double v){
  ResetWatch();Redraw();
 }
 void CloseEngine(){
+ // MFShutdown can dispatch synchronous window messages. Detach before
+ // releasing COM objects so a nested playback command cannot reuse them.
+ ready=false;
+ auto closing=player;player=nullptr;
  ++generation;KillTimer(hw,11);KillTimer(hw,6);preview.Clear();KillTimer(hw,1);KillTimer(hw,2);quiet=0;
- if(player){player->SetVolume(0);player->Shutdown();player->Release();player=nullptr;}
- vl.Close();ready=false;statsAt=statCpu=statDraw=rendered=0;
+ if(closing){closing->SetVolume(0);closing->Shutdown();}
+ vl.Close();statsAt=statCpu=statDraw=rendered=0;
+}
+// Keep failures visible until the next open, without a modal dialog.
+void PlaybackError(S reason={},S hint={}){
+ CloseEngine();paused=ended=false;lengthSec=pos=0;drag=0;
+ if(GetCapture()==hw)ReleaseCapture();
+ errorTitle=reason.empty()?Lbl(L"動画を再生できません",L"Cannot play this video"):reason;
+ errorHint=hint.empty()?Lbl(L"Windows 非対応の形式か、ファイルが破損している可能性があります。",L"Windows may not support the format, or the file may be damaged."):hint;
+ SetWindowText(hw,(errorTitle+L"  —  NASVIdeo").c_str());
+ for(auto h:{view,subtitle,meter,note})ShowWindow(h,SW_HIDE);
+ InvalidateRect(hw,nullptr,false);
 }
 void NewSurface(){if(view)DestroyWindow(view);view=CreateWindowEx(0,L"STATIC",L"",0x48000004,0,41,width,height-167,hw,nullptr,GetModuleHandle(nullptr),nullptr);SetWindowSubclass(view,VideoProc,1,0);}
 void Begin(bool use,bool keep){
@@ -654,7 +700,7 @@ void Begin(bool use,bool keep){
  else if(SUCCEEDED(modern.Open())){player=&modern;ok=true;}
  if(!WindowsOnly&&!ok&&!use){frames.reset();internal=true;NewSurface();ShowWindow(view,SW_SHOWNOACTIVATE);Layout();ok=vl.Open();}
  changing=false;
- if(!ok){CloseEngine();Say(Lbl(L"Windowsで再生できません。対応形式はF1",L"Windows cannot play this file. See F1."));return;}
+ if(!ok){PlaybackError();return;}
  Interval();ResetWatch();Header();Redraw();
 }
 void Learn(bool);
@@ -662,7 +708,7 @@ void Failed(){
  if(frames){skipDirect=path;Begin(false,ready);return;}
  if(!WindowsOnly&&!internal){Begin(true,ready);return;}
  if(automatic){Learn(false);automatic=false;manual=true;Begin(false,ready);return;}
- CloseEngine();Say(Lbl(L"Windowsで再生できません。対応形式はF1",L"Windows cannot play this file. See F1."));
+ PlaybackError();
 }
 void Learn(bool set){
  if(token.empty()||!resume||privacy)return;
@@ -682,7 +728,7 @@ void Started(){
  }else{float f=vl.media_player_get_fps(vl.mp);if(f>=1&&f<=240)fps=f;}
  if(backPos<0&&!token.empty()&&resume&&!privacy)for(auto&s:lines){S prefix=L"position="+token;if(s.find(prefix)==0){double t=_wtoi64(s.c_str()+prefix.size())*.001;if(t>=.5&&t<lengthSec-.35)backPos=t;break;}}
  paused=backPaused;vl.stepping=paused;
- if(backPos>=0)Seek(backPos);
+ if(backPos>=0){Seek(backPos);if(!ready)return;}
  if(rate!=1)Speed(rate);
  Gain();
  if(internal){if(paused)vl.media_player_set_pause(vl.mp,1);}
@@ -714,7 +760,11 @@ void Monitor(){
  auto now=GetTickCount64();int state=internal?vl.media_player_get_state(vl.mp):0;
  if(state==7){Failed();return;}
  if(!ready){
- if(now-start>(internal?15000:4500)){Failed();return;}
+ if(now-start>(internal?15000:4500)){
+  if(!frames&&!internal)PlaybackError(Lbl(L"動画の読み込みがタイムアウトしました",L"Loading timed out"),Lbl(L"接続や保存先を確認して、もう一度開いてください。",L"Check the connection and file location, then retry."));
+  else Failed();
+  return;
+ }
  if(internal){if(state!=3&&state!=4)return;lengthSec=vl.media_player_get_length(vl.mp)*.001;}
  else{
  if(!player->me->GetReadyState())return;
@@ -726,7 +776,7 @@ void Monitor(){
  UpdateStats(now);
  if(paused||drag==1||changing)return;
  if((internal?state==6:player->me->IsEnded())&&now>seekAt+350){
- if(repeat||loopB>0){if(internal){pos=loopB>0?loopA:0;paused=true;Begin(true,true);backPaused=false;}else{Seek(loopB>0?loopA:0,true);player->Play();}}
+ if(repeat||loopB>0){if(internal){pos=loopB>0?loopA:0;paused=true;Begin(true,true);backPaused=false;}else{Seek(loopB>0?loopA:0,true);if(ready&&player&&FAILED(player->Play()))Failed();}}
  else if(idx+1<files.size()){ended=true;Next(1,false);}
  else PauseAtEnd();
  return;}
@@ -833,7 +883,19 @@ void LoadIndex(int n){
  if(ready){pos=Current();Save();}CloseEngine();
  idx=n;loopA=loopB=-1;rotateOnly=manual=automatic=mirror=false;adjustAt=delayMs=rot=drag=0;zoom=1;px=py=.5;
  token.clear();path.clear();title.clear();Subtitle(L"");
- if(!Prepare(files[n])){Say(Lbl(L"開けませんでした",L"Cannot open"));return;}
+ errorTitle.clear();errorHint.clear();
+ if(!Prepare(files[n])){
+  PlaybackError(Lbl(L"ファイルを開けません",L"Cannot open file"),Lbl(L"ファイルの場所と読み取り権限を確認してください。",L"Check the file location and read permissions."));return;
+ }
+ WIN32_FILE_ATTRIBUTE_DATA attr{};
+ if(GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&attr)){
+  if(attr.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY){
+   PlaybackError(Lbl(L"フォルダーが選択されています",L"Folder selected"),Lbl(L"中の動画ファイルを選んでください。",L"Choose a video file inside the folder."));return;
+  }
+  if(!attr.nFileSizeHigh&&!attr.nFileSizeLow){
+   PlaybackError(Lbl(L"ファイルが空です",L"Empty file"),Lbl(L"コピーやダウンロードが完了しているか確認してください。",L"Check whether the copy or download has finished."));return;
+  }
+ }
  auto sub=path.substr(0,path.size()-ext.size())+L".srt";
  if(GetFileAttributes(sub.c_str())!=INVALID_FILE_ATTRIBUTES)Subtitle(sub);
  automatic=watch&&optimize&&resume&&token.size()&&find(lines.begin(),lines.end(),L"winner="+token)!=lines.end();
@@ -1052,7 +1114,7 @@ void Options(){
 void Switch(S k){
  if(WindowsOnly&&(k==L"F5"||k==L"T"||k==L"E")){Say(Lbl(L"この版はWindows再生専用です",L"Windows playback only"));return;}
  if(k==L"fallback"){Failed();return;}
- if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.2.9.1 Windows",MB_OK);return;}
+ if(k==L"f1"){S msg=loadText(baseDir+(jp?L"Terms-ja.txt":L"Terms-en.txt"));MessageBox(hw,msg.c_str(),L"NASVIdeo 0.3.0 Open Beta 1",MB_OK);return;}
  if(k==L"O"){Pick(false);return;}
  if(k==L"F4"){Choices({L"B",L"Ctrl+B",L"A",L"delay",L"",L"H",L"reset",L"rate",L"",L"Ctrl+PageUp",L"Ctrl+PageDown",L"binding",L"Ctrl+Shift+P"});return;}
  if(k==L"context"){Choices({L"O",L"Space",L"Home",L"Ctrl+plus",L"Ctrl+minus",L"Ctrl+0",L"Ctrl+C",L"Ctrl+S",L"R",L"S",L"rate",L"P",L"options",L"F",L"f2",L"F4"});return;}
@@ -1065,7 +1127,13 @@ void Switch(S k){
  Say(Lbl(L"音量  ",L"Volume  ")+to_wstring(vol)+L"%");return;}
  if(k==L"P"){vector<S> v;for(int j=0;j<files.size();j++)v.push_back(ck(j==idx)+PathFindFileName(files[j].c_str()));if(v.empty()){Pick(false);return;}int n=Menu(v);if(n>=0&&n!=idx)LoadIndex(n);return;}
  if(k==L"PageUp"||k==L"PageDown"||k==L"Ctrl+PageUp"||k==L"Ctrl+PageDown"){Next(k.find(L"Up")!=S::npos?-1:1,k[0]=='C');return;}
- if(!ready){if(k==L"Space")Pick(false);return;}
+ if(!ready){
+  if(changing||player){
+   if(k==L"Space")backPaused=!backPaused;
+   if(k==L"Home"){backPos=0;loopA=loopB=-1;}
+  }else if(k==L"Space"&&(path.empty()||!errorTitle.empty()))Pick(false);
+  return;
+ }
  if(k==L"Space")Toggle();else if(k==L"M"){muted=!muted;Gain();Redraw();}
  else if(k==L"Left"||k==L"Right")Seek((GetTickCount64()-seekAt<450?seekPos:Current())+(k==L"Left"?-10:10));
  else if(k==L"Shift+Left"||k==L"Shift+Right")Step(k==L"Shift+Left"?-1:1);
@@ -1115,7 +1183,7 @@ void Switch(S k){
  else if(x>width-239)Switch(L"f2");
  else if(x>width-324)Switch(L"F4");
  return;}
- if(!ready){if(down&&path.empty())Pick(false);return;}
+ if(!ready){if(down&&(path.empty()||!errorTitle.empty()))Pick(false);return;}
  if(!down&&drag==3){px-=(x-anchorX)/double(width)/zoom;py-=(y-anchorY)/double(height)/zoom;anchorX=x;anchorY=y;Layout();return;}
  if(down&&zoom>1&&y<height-(full&&!bar?0:126)){drag=3;anchorX=x;anchorY=y;SetCapture(hw);return;}
  if(full&&!bar)return;
@@ -1124,7 +1192,11 @@ void Switch(S k){
  if(down&&abs(y-cy)<20&&x>=150&&x<=234)drag=2;
  if(drag!=0){
  if(down)SetCapture(hw);
- if(drag==1)Seek((x-37)*lengthSec/(width-201));
+ if(drag==1){
+  // Coalesce drag previews; always apply the last position on release.
+  if(down||GetTickCount64()-seekAt>=45)Seek((x-37)*lengthSec/(width-201));
+  else{pos=clamp((x-37)*lengthSec/(width-201),0.,lengthSec);Redraw();}
+ }
  else{vol=max(0,min(100,(x-155)*100/72));muted=false;Gain();Redraw();}
  return;}
  if(abs(y-cy)>24)return;
@@ -1152,7 +1224,11 @@ void Paint(HWND h){
  PAINTSTRUCT ps;HDC d=BeginPaint(h,&ps);SetBkMode(d,TRANSPARENT);SelectObject(d,GetStockObject(NULL_PEN));SelectObject(d,GetStockObject(DC_BRUSH));
 
  int W=width,H=height,c=W/2,y=H-55,z=H-97;
- if(!IsWindowVisible(view)){Box(d,0,0,width,height,0x1b110e);DrawIconEx(d,c-32,H/2-120,emblem,64,64,0,nullptr,DI_NORMAL);Text(d,Lbl(L"動画を開く",L"Open video"),width/2,height/2-25,480,large);Text(d,Lbl(L"クリックまたはドラッグ＆ドロップ",L"Click or drop a file here"),width/2,height/2+6,480,normal,0xbba99e);}
+ if(!IsWindowVisible(view)){Box(d,0,0,width,height,0x1b110e);DrawIconEx(d,c-32,H/2-120,emblem,64,64,0,nullptr,DI_NORMAL);if(!errorTitle.empty()){
+  Text(d,errorTitle,c,H/2-25,W-36,large);
+  Text(d,errorHint,c,H/2+6,W-32,normal,0xe3cbbb);
+  Text(d,Lbl(L"クリックで別の動画を開く　・　F1 で対応形式を確認",L"Click to open another video  ·  F1 for supported formats"),c,H/2+34,W-30,normal,0xff8fb4);
+ }else{Text(d,Lbl(L"動画を開く",L"Open video"),width/2,height/2-25,480,large);Text(d,Lbl(L"クリックまたはドラッグ＆ドロップ",L"Click or drop a file here"),width/2,height/2+6,480,normal,0xbba99e);}}
  if(!full&&ps.rcPaint.top<41){Box(d,0,0,W,41,0x281c16);DrawIconEx(d,17,8,icon,24,24,0,nullptr,3);
  Text(d,L"NASVIdeo",96,20,106,brandFont);
  Text(d,title,c-78,20,W-510,normal,0xe3cbbb);
@@ -1283,7 +1359,16 @@ LRESULT CALLBACK Handle(HWND h,UINT msg,WPARAM w,LPARAM l){
  case WM_KEYDOWN:Key(w,l&0x40000000);return 0;
  case WM_LBUTTONDOWN:Mouse(x,y,true);return 0;
  case WM_MOUSEMOVE:if(full){if(!bar&&y>=height-95){bar=true;Layout();}SetTimer(hw,3,1800,nullptr);}Mouse(x,y,false);return 0;
- case WM_LBUTTONUP:case WM_CAPTURECHANGED:if(drag){drag=0;ReleaseCapture();}return 0;
+ case WM_LBUTTONUP:case WM_CAPTURECHANGED:
+ if(drag){
+  int kind=drag;drag=0;
+  if(GetCapture()==h)ReleaseCapture();
+  if(kind==1&&ready){
+   double target=msg==WM_LBUTTONUP?clamp((x-37)*lengthSec/(width-201),0.,max(0.,lengthSec-.001)):pos;
+   if(abs(target-seekPos)>.0001)Seek(target);
+  }
+ }
+ return 0;
  case WM_LBUTTONDBLCLK:if(ready&&(full||y>40)&&y<height-(full&&!bar?0:126))Switch(L"F");else Mouse(x,y,true);return 0;
  case WM_RBUTTONUP:Switch(L"context");return 0;
  case WM_MOUSEWHEEL:
